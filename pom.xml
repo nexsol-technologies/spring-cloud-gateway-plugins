@@ -29,10 +29,8 @@
 		</developer>
 	</developers>
 	<scm>
-		<connection>
-			scm:git:git://github.com/nexsol-technologies/spring-cloud-gateway-plugins.git</connection>
-		<developerConnection>
-			scm:git:ssh://git@ggithub.com/nexsol-technologies/spring-cloud-gateway-plugins.git</developerConnection>
+		<connection>scm:git:https://github.com/nexsol-technologies/spring-cloud-gateway-plugins.git</connection>
+		<developerConnection>scm:git:ssh://git@github.com/nexsol-technologies/spring-cloud-gateway-plugins.git</developerConnection>
 		<url>https://github.com/nexsol-technologies/spring-cloud-gateway-plugins</url>
 	</scm>
 	<properties>
