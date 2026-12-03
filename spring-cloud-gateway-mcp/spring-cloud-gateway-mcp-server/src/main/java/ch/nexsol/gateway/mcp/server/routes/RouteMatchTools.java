@@ -16,17 +16,17 @@
 
 package ch.nexsol.gateway.mcp.server.routes;
 
-import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import ch.nexsol.gateway.commons.routes.CachedRouteSources;
 import ch.nexsol.gateway.commons.routes.RouteDefinitionSources;
 import ch.nexsol.gateway.commons.routes.RouteOrigin;
+import ch.nexsol.gateway.commons.routes.RouteSourceRead;
 import ch.nexsol.gateway.commons.routes.RouteTestReport;
 import ch.nexsol.gateway.commons.routes.RouteTester;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import org.springframework.ai.mcp.annotation.McpTool;
@@ -44,8 +44,6 @@ import org.springframework.cloud.gateway.support.NameUtils;
  * tester the console uses.
  */
 public class RouteMatchTools {
-
-	private static final Duration SOURCE_TIMEOUT = Duration.ofSeconds(5);
 
 	private final RouteTester tester;
 
@@ -73,17 +71,32 @@ public class RouteMatchTools {
 	 * @return the origins by route id
 	 */
 	public static Mono<Map<String, RouteOrigin>> origins(ObjectProvider<RouteDefinitionLocator> locators) {
-		return Flux.fromIterable(RouteDefinitionSources.sources(locators))
-			.flatMapSequential((locator) -> RouteDefinitionSources.read(locator, SOURCE_TIMEOUT)
-				.onErrorReturn(List.of())
-				.flatMapMany(Flux::fromIterable)
-				.map((definition) -> Map.entry(definition.getId(), origin(definition, locator))))
-			.collect(LinkedHashMap::new, (map, entry) -> map.putIfAbsent(entry.getKey(), entry.getValue()));
+		return RouteDefinitionSources.readAll(locators).collectList().map(RouteMatchTools::origins);
 	}
 
-	private static RouteOrigin origin(RouteDefinition definition, RouteDefinitionLocator locator) {
-		return new RouteOrigin(RouteDefinitionSources.name(locator),
-				definition.getFilters().stream().map(RouteMatchTools::describe).toList());
+	/**
+	 * What is known of each route beyond its predicates, from the read the route tools
+	 * answer from.
+	 * @param sources the route definition sources
+	 * @return the origins by route id
+	 */
+	public static Mono<Map<String, RouteOrigin>> origins(CachedRouteSources sources) {
+		return sources.read().map(RouteMatchTools::origins);
+	}
+
+	private static Map<String, RouteOrigin> origins(List<RouteSourceRead> reads) {
+		Map<String, RouteOrigin> origins = new LinkedHashMap<>();
+		// A source that could not be read contributes no route, and no word about it.
+		for (RouteSourceRead read : reads) {
+			for (RouteDefinition definition : read.definitions()) {
+				origins.putIfAbsent(definition.getId(), origin(definition, read.name()));
+			}
+		}
+		return origins;
+	}
+
+	private static RouteOrigin origin(RouteDefinition definition, String source) {
+		return new RouteOrigin(source, definition.getFilters().stream().map(RouteMatchTools::describe).toList());
 	}
 
 	static String describe(FilterDefinition filter) {

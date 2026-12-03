@@ -151,6 +151,16 @@ public class ResourceServerPluginsProperties {
 
 		private List<String> jsonPath = new ArrayList<>();
 
+		private final DefaultPaths defaultPaths = new DefaultPaths();
+
+		/**
+		 * Return the switch of the claim paths read by default.
+		 * @return the default paths switch
+		 */
+		public DefaultPaths getDefault() {
+			return this.defaultPaths;
+		}
+
 		/**
 		 * Return the configured JSON path expressions.
 		 * @return the json paths
@@ -168,11 +178,42 @@ public class ResourceServerPluginsProperties {
 		}
 
 		/**
-		 * Whether the default mapping should be used because no JSON path is configured.
+		 * Whether no JSON path is configured, which leaves the claim paths read by
+		 * default as the only ones.
 		 * @return {@code true} when no JSON path is configured
 		 */
 		public boolean isEnabledDefault() {
 			return this.jsonPath == null || this.jsonPath.isEmpty();
+		}
+
+	}
+
+	/**
+	 * Switch of the claim paths read by default: the realm roles, the roles of the
+	 * resource, the permissions and the roles.
+	 */
+	public static class DefaultPaths {
+
+		/**
+		 * Whether the claim paths read by default are mapped, next to the JSON paths
+		 * declared.
+		 */
+		private boolean enable = true;
+
+		/**
+		 * Return whether the claim paths read by default are mapped.
+		 * @return {@code true} when they are
+		 */
+		public boolean isEnable() {
+			return this.enable;
+		}
+
+		/**
+		 * Set whether the claim paths read by default are mapped.
+		 * @param enable {@code false} to map the declared JSON paths alone
+		 */
+		public void setEnable(boolean enable) {
+			this.enable = enable;
 		}
 
 	}

@@ -17,6 +17,7 @@
 package ch.nexsol.gateway.database.autoconfigure;
 
 import ch.nexsol.gateway.commons.security.ConditionalOnPluginAuthentication;
+import ch.nexsol.gateway.commons.security.PathPatternIndexMatcher;
 import ch.nexsol.gateway.commons.security.PluginSecurityChain;
 import ch.nexsol.gateway.database.RouteManagementPaths;
 import ch.nexsol.gateway.database.RoutesDatabaseProperties;
@@ -37,7 +38,6 @@ import org.springframework.security.authentication.ReactiveAuthenticationManager
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.core.userdetails.ReactiveUserDetailsService;
 import org.springframework.security.web.server.SecurityWebFilterChain;
-import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers;
 
 import static org.springframework.security.config.Customizer.withDefaults;
 
@@ -119,7 +119,7 @@ public class GatewayDatabaseSecurityAutoConfiguration {
 			RoutesDatabaseProperties properties, ObjectProvider<ReactiveUserDetailsService> userDetailsService,
 			ObjectProvider<ReactiveAuthenticationManager> authenticationManager, BeanFactory beanFactory) {
 		http.cors(withDefaults());
-		http.securityMatcher(ServerWebExchangeMatchers.pathMatchers(RouteManagementPaths.API.toArray(String[]::new)));
+		http.securityMatcher(new PathPatternIndexMatcher(RouteManagementPaths.API));
 		http.authorizeExchange((spec) -> spec.anyExchange().authenticated());
 		boolean basic = PluginSecurityChain.basic(http, properties.getSecurity().getUser(), userDetailsService,
 				authenticationManager);

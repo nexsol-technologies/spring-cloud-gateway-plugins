@@ -16,17 +16,16 @@
 
 package ch.nexsol.gateway.mcp.server.routes;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-import ch.nexsol.gateway.commons.routes.RouteDefinitionSources;
+import ch.nexsol.gateway.commons.routes.CachedRouteSources;
+import ch.nexsol.gateway.commons.routes.RouteSourceRead;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import org.springframework.ai.mcp.annotation.McpTool;
@@ -48,20 +47,36 @@ import org.springframework.util.StringUtils;
  */
 public class RouteTools {
 
-	static final Duration SOURCE_TIMEOUT = Duration.ofSeconds(5);
-
 	private static final Logger LOG = LoggerFactory.getLogger(RouteTools.class);
 
-	private final ObjectProvider<RouteDefinitionLocator> locators;
+	private final CachedRouteSources sources;
 
 	private final ObjectProvider<GatewayFilterFactory<?>> filterFactories;
 
 	private final ObjectProvider<RoutePredicateFactory<?>> predicateFactories;
 
+	/**
+	 * Creates the tools over route sources read on every call.
+	 * @param locators the route definition sources
+	 * @param filterFactories the filter factories a route may name
+	 * @param predicateFactories the predicate factories a route may name
+	 */
 	public RouteTools(ObjectProvider<RouteDefinitionLocator> locators,
 			ObjectProvider<GatewayFilterFactory<?>> filterFactories,
 			ObjectProvider<RoutePredicateFactory<?>> predicateFactories) {
-		this.locators = locators;
+		this(new CachedRouteSources(locators), filterFactories, predicateFactories);
+	}
+
+	/**
+	 * Creates the tools over route sources read once per state of the routes, when the
+	 * cache is a bean told of their changes.
+	 * @param sources the route definition sources
+	 * @param filterFactories the filter factories a route may name
+	 * @param predicateFactories the predicate factories a route may name
+	 */
+	public RouteTools(CachedRouteSources sources, ObjectProvider<GatewayFilterFactory<?>> filterFactories,
+			ObjectProvider<RoutePredicateFactory<?>> predicateFactories) {
+		this.sources = sources;
 		this.filterFactories = filterFactories;
 		this.predicateFactories = predicateFactories;
 	}
@@ -74,10 +89,7 @@ public class RouteTools {
 					+ "missing from the answer.",
 			annotations = @McpAnnotations(readOnlyHint = true, openWorldHint = false))
 	public Mono<Inventory> listRoutes() {
-		return Flux.fromIterable(RouteDefinitionSources.sources(this.locators))
-			.flatMapSequential(this::read)
-			.collectList()
-			.map(RouteTools::inventory);
+		return this.sources.read().map(RouteTools::inventory);
 	}
 
 	@McpTool(name = "get_route", description = "One route definition, by id.",
@@ -114,25 +126,15 @@ public class RouteTools {
 			.toList());
 	}
 
-	private Mono<SourceRoutes> read(RouteDefinitionLocator locator) {
-		String source = RouteDefinitionSources.name(locator);
-		return RouteDefinitionSources.read(locator, SOURCE_TIMEOUT)
-			.map((definitions) -> new SourceRoutes(
-					definitions.stream().map((definition) -> describe(definition, source)).toList(), null))
-			.onErrorResume((ex) -> {
-				LOG.warn("Route definition source {} could not be read", source, ex);
-				return Mono.just(new SourceRoutes(List.of(), new UnreadableSource(source, message(ex))));
-			});
-	}
-
-	private static Inventory inventory(List<SourceRoutes> read) {
+	private static Inventory inventory(List<RouteSourceRead> read) {
 		List<RouteDescription> routes = new ArrayList<>();
 		List<UnreadableSource> unreadable = new ArrayList<>();
-		for (SourceRoutes source : read) {
-			routes.addAll(source.routes());
-			if (source.failure() != null) {
-				unreadable.add(source.failure());
+		for (RouteSourceRead source : read) {
+			if (source.failed()) {
+				LOG.warn("Route definition source {} could not be read", source.name(), source.failure());
+				unreadable.add(new UnreadableSource(source.name(), message(source.failure())));
 			}
+			source.definitions().forEach((definition) -> routes.add(describe(definition, source.name())));
 		}
 		return new Inventory(routes, unreadable);
 	}
@@ -216,9 +218,6 @@ public class RouteTools {
 	 * @param shortcutFields the fields the shorthand form takes, in order
 	 */
 	public record FactoryDescription(String name, List<String> shortcutFields) {
-	}
-
-	private record SourceRoutes(List<RouteDescription> routes, UnreadableSource failure) {
 	}
 
 }

@@ -100,6 +100,13 @@ nothing until the call carries `confirm: true`; a client that follows the `destr
 asks its user before that. A confirmation step, not an access control: whoever may call `/mcp`
 may confirm.
 
+`list_routes`, `get_route`, `match_request` and the route resources answer from one read of
+the route sources, kept until the gateway refreshes its routes, as the gateway itself does: a
+route a source holds but the gateway has not been told about is not listed. A read that missed
+a source is served for 10 s, that source under `unreadableSources`, then the sources are read
+again. With the console present, `match_request` answers from the console's route inventory
+instead.
+
 ## The resources
 
 What a client can read into its context without a tool call, as JSON.

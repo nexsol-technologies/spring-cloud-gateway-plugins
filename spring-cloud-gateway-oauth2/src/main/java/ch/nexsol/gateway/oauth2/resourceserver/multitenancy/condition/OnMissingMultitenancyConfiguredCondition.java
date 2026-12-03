@@ -16,48 +16,29 @@
 
 package ch.nexsol.gateway.oauth2.resourceserver.multitenancy.condition;
 
-import java.util.Collections;
-import java.util.List;
-
-import ch.nexsol.gateway.oauth2.resourceserver.ResourceServerPluginsProperties.OAuth2ResourceServerProperties;
-
-import org.springframework.boot.autoconfigure.condition.ConditionMessage;
 import org.springframework.boot.autoconfigure.condition.ConditionOutcome;
 import org.springframework.boot.autoconfigure.condition.SpringBootCondition;
-import org.springframework.boot.context.properties.bind.Bindable;
-import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.ConditionContext;
-import org.springframework.core.env.Environment;
 import org.springframework.core.type.AnnotatedTypeMetadata;
 
 /**
  * Condition that matches when no multi-tenant resource server client is configured,
- * selecting the single default issuer configuration.
+ * selecting the single default issuer configuration. The exact negation of
+ * {@link MultitenancyConfiguredCondition}.
  *
  * @author guerricmerle
  */
 public class OnMissingMultitenancyConfiguredCondition extends SpringBootCondition {
 
-	private static final Bindable<List<OAuth2ResourceServerProperties>> STRING_REGISTRATION_LIST = Bindable
-		.listOf(OAuth2ResourceServerProperties.class);
+	private final MultitenancyConfiguredCondition configured = new MultitenancyConfiguredCondition();
 
 	/**
 	 * {@inheritDoc}
 	 */
 	@Override
 	public ConditionOutcome getMatchOutcome(ConditionContext context, AnnotatedTypeMetadata metadata) {
-		ConditionMessage.Builder message = ConditionMessage.forCondition("OAUTH2 Multitenancy");
-		List<OAuth2ResourceServerProperties> registrations = getRegistrations(context.getEnvironment());
-		if (registrations.isEmpty()) {
-			return ConditionOutcome.match(message.because("no registered multitenancy clients"));
-		}
-		return ConditionOutcome.noMatch(message.because(registrations.size() + " clients registered"));
-	}
-
-	private List<OAuth2ResourceServerProperties> getRegistrations(Environment environment) {
-		return Binder.get(environment)
-			.bind("spring.security.oauth2.resourceserver.multitenant", STRING_REGISTRATION_LIST)
-			.orElse(Collections.emptyList());
+		ConditionOutcome outcome = this.configured.getMatchOutcome(context, metadata);
+		return new ConditionOutcome(!outcome.isMatch(), outcome.getConditionMessage());
 	}
 
 }

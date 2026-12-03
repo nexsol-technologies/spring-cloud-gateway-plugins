@@ -18,8 +18,11 @@ spring:
         - id: local2
           issuer-uri: http://localhost:9090
         # Map further claims to GrantedAuthority entries, on top of the realm_access,
-        # resource_access, permissions and roles claims the plugin already reads.
+        # resource_access, permissions and roles claims the plugin already reads. Set
+        # default.enable to false to read the paths listed alone.
         # granted-authorities-mapping:
+        #   default:
+        #     enable: true
         #   json-path:
         #   - '$.my-custom-roles'
 

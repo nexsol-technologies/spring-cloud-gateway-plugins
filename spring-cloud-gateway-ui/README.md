@@ -695,7 +695,9 @@ path; a row expands into the findings that cost the route its points. **Auto** p
 seconds, and the age beside it says how old the scores are.
 
 Both views read the plugin's finding store directly — no scan is ever issued from the console.
-With `...pentest.store=redis` that store is the consolidated view of every instance.
+With `...pentest.store=redis` that store is the consolidated view of every instance, and the
+band of both views states its coverage: `2 instances, via Redis`, or `Redis unavailable` while
+Redis cannot be reached — the rows are then the last ones consolidated.
 
 ## Spring Security
 

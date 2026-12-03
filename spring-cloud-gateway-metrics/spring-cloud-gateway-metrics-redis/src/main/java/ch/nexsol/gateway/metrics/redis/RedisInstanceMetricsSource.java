@@ -17,16 +17,15 @@
 package ch.nexsol.gateway.metrics.redis;
 
 import java.util.Comparator;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import ch.nexsol.gateway.commons.redis.InstanceIndex;
+import ch.nexsol.gateway.commons.redis.InstancePayloadReader;
 import ch.nexsol.gateway.metrics.InstanceMetric;
 import ch.nexsol.gateway.metrics.InstanceMetricsSnapshot;
 import ch.nexsol.gateway.metrics.InstanceMetricsSource;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
@@ -41,9 +40,7 @@ public class RedisInstanceMetricsSource implements InstanceMetricsSource {
 
 	private static final Logger LOG = LoggerFactory.getLogger(RedisInstanceMetricsSource.class);
 
-	private final ObjectMapper objectMapper;
-
-	private final InstanceIndex index;
+	private final InstancePayloadReader<InstanceMetric> reader;
 
 	/**
 	 * Creates the source reading the published figures.
@@ -53,46 +50,19 @@ public class RedisInstanceMetricsSource implements InstanceMetricsSource {
 	 */
 	public RedisInstanceMetricsSource(ReactiveStringRedisTemplate redisTemplate, RedisMetricsProperties properties,
 			ObjectMapper objectMapper) {
-		this.objectMapper = objectMapper;
-		this.index = new InstanceIndex(redisTemplate, properties.getInstanceKeyPrefix(), properties.getTimeToLive());
+		this.reader = new InstancePayloadReader<>(
+				new InstanceIndex(redisTemplate, properties.getInstanceKeyPrefix(), properties.getTimeToLive()),
+				properties.getTimeout(), (payload) -> objectMapper.readValue(payload, InstanceMetric.class),
+				"instance metrics", LOG);
 	}
 
 	@Override
 	public Mono<InstanceMetricsSnapshot> collect() {
-		// Deferred so the counter belongs to one subscription. Created at assembly time
-		// it would be shared by every subscriber, and a second reading of the same mono
-		// would report twice the instances.
-		return Mono.defer(() -> {
-			AtomicInteger instances = new AtomicInteger();
-			return this.index.values()
-				.flatMapMany(Flux::fromIterable)
-				.flatMap((payload) -> read(payload).doOnNext((metric) -> instances.incrementAndGet()))
-				.sort(Comparator.comparing(InstanceMetric::instanceId))
-				.collectList()
-				.map((rows) -> new InstanceMetricsSnapshot(coverage(instances.get()), rows));
-		}).onErrorResume((ex) -> {
-			LOG.warn("Could not read the instance metrics from Redis: {}", ex.getMessage());
-			return Mono.just(InstanceMetricsSnapshot.empty("Redis unavailable"));
-		});
-	}
-
-	private String coverage(int instances) {
-		if (instances == 0) {
-			return "no instance published its figures yet";
-		}
-		return instances + ((instances == 1) ? " instance" : " instances") + ", via Redis";
-	}
-
-	private Flux<InstanceMetric> read(String payload) {
-		try {
-			return Flux.just(this.objectMapper.readValue(payload, InstanceMetric.class));
-		}
-		catch (Exception ex) {
-			// A key written by an older version, or by something else entirely, must not
-			// cost the figures of every other instance.
-			LOG.warn("Ignoring an unreadable instance metrics entry: {}", ex.getMessage());
-			return Flux.empty();
-		}
+		return this.reader.read(
+				(published) -> new InstanceMetricsSnapshot(
+						InstancePayloadReader.coverage(published.size(), "no instance published its figures yet"),
+						published.stream().sorted(Comparator.comparing(InstanceMetric::instanceId)).toList()),
+				InstanceMetricsSnapshot::empty);
 	}
 
 }

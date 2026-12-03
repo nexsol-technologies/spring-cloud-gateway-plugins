@@ -87,7 +87,7 @@ credentials the same way:
 SecurityWebFilterChain myPluginSecurityWebFilterChain(ServerHttpSecurity http, MyPluginProperties properties,
         ObjectProvider<ReactiveUserDetailsService> userDetailsService,
         ObjectProvider<ReactiveAuthenticationManager> authenticationManager, BeanFactory beanFactory) {
-    http.securityMatcher(ServerWebExchangeMatchers.pathMatchers(MY_PATHS));
+    http.securityMatcher(new PathPatternIndexMatcher(MY_PATHS));
     http.authorizeExchange((spec) -> spec.anyExchange().authenticated());
     boolean basic = PluginSecurityChain.basic(http, properties.getSecurity().getUser(), userDetailsService,
             authenticationManager);
@@ -124,10 +124,17 @@ the audiences over it. `LocalUserAuthentication` and `IssuerJwtDecoders` are the
 underneath, for a module with a properties block of its own such as the console. Everything
 here but the properties class needs Spring Security on the classpath.
 
+`PathPatternIndexMatcher` is the `securityMatcher` of the console and plugin chains: it gives
+the verdict of `ServerWebExchangeMatchers.pathMatchers(...)` over the same patterns, but a
+request that matches none of them costs one lookup by first path segment instead of one pattern
+test per path. `PathPatternIndex` is the same check without Spring Security, which is what the
+audit and passive-scan web filters use for their `exclude-paths`.
+
 ## Reading the route sources
 
-`RouteDefinitionSources` is how the console, the passive analyser and the MCP server read the
-route definition sources of the gateway, so a source is listed and named alike everywhere:
+`RouteDefinitionSources` is how the console, the passive analyser, the MCP server and the MCP
+hub read the route definition sources of the gateway, so a source is listed and named alike
+everywhere:
 
 ```java
 for (RouteDefinitionLocator source : RouteDefinitionSources.sources(locators)) {
@@ -140,7 +147,15 @@ for (RouteDefinitionLocator source : RouteDefinitionSources.sources(locators)) {
 would repeat every route; `read` bounds the whole read of a source and propagates its error,
 so each caller decides whether a source that cannot be read is skipped or reported.
 
-## Naming the running instance
+`readAll` reads every source at once, each within `RouteDefinitionSources.SOURCE_TIMEOUT` (5 s),
+concurrently but in locator order, and gives each source's name with either its definitions or
+its failure: one source that fails or does not answer never fails the others, and the caller
+decides what to make of it. `CachedRouteSources` keeps that read until the next
+`RefreshRoutesEvent`, shares a read in flight between its callers, and reads again 10 s after a
+read that missed a source. Declared as a bean it is told of the refreshes; an instance that is
+not reads on every call. The MCP server answers its route tools from one.
+
+## Consolidating figures across instances
 
 `InstanceIdentity` resolves, once at startup, the name a locally collected figure is reported
 under: the configured id, then the `HOSTNAME` environment variable — which Kubernetes sets to
@@ -151,3 +166,19 @@ It lives here because more than one plugin needs it: the
 [metrics plugin](../spring-cloud-gateway-metrics/README.md) labels its figures with it, the
 [service graph plugin](../spring-cloud-gateway-service-graph/README.md) labels its graph and
 keys its Redis entry with it, and neither should depend on the other to say which pod answered.
+
+`InstancePublisher` publishes what this instance holds under `<prefix><instance-id>`, on an
+interval and with a time to live, and registers the key in the `InstanceIndex` of the prefix.
+`InstancePayloadReader` reads every payload the index lists, skips an unreadable one with a
+warning, and hands the rest to the caller to consolidate off the Lettuce event loop. A Redis
+that fails, or does not answer within the configured timeout, gives the caller's "Redis
+unavailable" result rather than an error. Both need `spring-data-redis` and Reactor on the
+classpath; the metrics and service graph Redis providers are built on them.
+
+`PrometheusWebClients.create(builder, url, maxResponseSize, username, password, token)` builds
+the client the Prometheus and Tempo sources read through: the base URL, the codec ceiling
+(clamped by `CodecLimits`), and Basic credentials, else a bearer token. `PrometheusQueries.run`
+sends one instant query to `/api/v1/query` and decodes the answer into the type the caller
+names, `reason` turns a failure into the short text the views show next to the coverage, and
+`series` builds a selector that stays valid when the matchers property is declared with no
+value. Both need `spring-webflux`, which this module declares optional.

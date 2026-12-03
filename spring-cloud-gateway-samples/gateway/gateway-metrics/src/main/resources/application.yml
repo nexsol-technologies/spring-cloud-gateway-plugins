@@ -124,6 +124,8 @@ spring.cloud.gateway.server.webflux.metrics:
     # Comfortably longer than the publish interval, or an instance disappears from the
     # figures between two of its own writes.
     time-to-live: 45s
+    # How long a reading waits for Redis before the views say 'Redis unavailable'.
+    timeout: 5s
 ---
 # Polls every instance registered under this gateway's own service id and sums the
 # answers. Needs the 'eureka' sample on :8761, and a second instance to consolidate.

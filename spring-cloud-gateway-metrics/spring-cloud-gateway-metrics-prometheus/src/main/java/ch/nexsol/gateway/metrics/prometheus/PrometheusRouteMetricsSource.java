@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import ch.nexsol.gateway.commons.prometheus.PrometheusQueries;
 import ch.nexsol.gateway.commons.routes.RouteExclusions;
 import ch.nexsol.gateway.metrics.MetricsProperties;
 import ch.nexsol.gateway.metrics.RouteMetric;
@@ -32,10 +33,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
 
-import org.springframework.http.HttpStatus;
-import org.springframework.http.HttpStatusCode;
 import org.springframework.web.reactive.function.client.WebClient;
-import org.springframework.web.reactive.function.client.WebClientResponseException;
 
 /**
  * Reads the per-route figures from Prometheus, so the traffic view shows the whole
@@ -95,48 +93,20 @@ public class PrometheusRouteMetricsSource implements RouteMetricsSource {
 			.onErrorResume((ex) -> {
 				LOG.warn("Could not read the route metrics from Prometheus at {}: {}", this.properties.getUrl(),
 						ex.getMessage());
-				return Mono.just(RouteMetricsSnapshot.empty(this.coverage + " — " + reason(ex)));
+				return Mono.just(RouteMetricsSnapshot.empty(this.coverage + " — " + PrometheusQueries.reason(ex)));
 			});
 	}
 
 	/**
-	 * Names why the reading failed, so the view separates a server that refused the
-	 * credentials from one that could not be reached at all. Reported as one and the same
-	 * failure, an expired token is indistinguishable from a network outage.
-	 */
-	static String reason(Throwable ex) {
-		if (ex instanceof WebClientResponseException response) {
-			HttpStatusCode status = response.getStatusCode();
-			if (status.value() == HttpStatus.UNAUTHORIZED.value() || status.value() == HttpStatus.FORBIDDEN.value()) {
-				return "authentication refused (" + status.value() + ")";
-			}
-			return "refused with " + status.value();
-		}
-		return "unreachable";
-	}
-
-	/**
 	 * Builds the selector of one of the three series.
-	 * <p>
-	 * The selector is read defensively: declaring the property with no value binds it to
-	 * {@code null} rather than to the empty default, and concatenating that would send
-	 * {@code {null}} to Prometheus. The query would then fail on every refresh and the
-	 * view would report no data, with nothing saying why.
 	 */
 	private String series(String suffix) {
-		String selector = this.properties.getSelector();
-		return this.properties.getMeter() + suffix + "{" + ((selector != null) ? selector : "") + "}";
+		return PrometheusQueries.series(this.properties.getMeter() + suffix, this.properties.getSelector());
 	}
 
 	private Mono<List<Sample>> query(String expression) {
-		return this.webClient.get()
-			// The expression is passed as a URI variable rather than inlined: a PromQL
-			// selector is written between braces, which the URI builder would otherwise
-			// read as a template placeholder and fail to expand.
-			.uri((builder) -> builder.path("/api/v1/query").queryParam("query", "{query}").build(expression))
-			.retrieve()
-			.bodyToMono(PrometheusQueryResponse.class)
-			.timeout(this.properties.getTimeout())
+		return PrometheusQueries
+			.run(this.webClient, expression, PrometheusQueryResponse.class, this.properties.getTimeout())
 			.map((response) -> (response.data() != null && response.data().result() != null) ? response.data().result()
 					: List.<Sample>of());
 	}

@@ -26,6 +26,7 @@ spring.cloud.gateway.server.webflux.service-graph:
     key-prefix: "gateway:service-graph:"   # the instance id is appended
     publish-interval: 10s
     time-to-live: 45s
+    timeout: 5s                            # how long a reading waits for Redis
 ```
 
 | Property | Default | What it does |
@@ -33,6 +34,7 @@ spring.cloud.gateway.server.webflux.service-graph:
 | `...service-graph.redis.key-prefix` | `gateway:service-graph:` | Prefix of the key each instance writes under; the instance id is appended |
 | `...service-graph.redis.publish-interval` | `10s` | How often an instance publishes its edges |
 | `...service-graph.redis.time-to-live` | `45s` | How long a published key survives |
+| `...service-graph.redis.timeout` | `5s` | How long a reading waits for Redis before the graph reports `Redis unavailable` |
 
 > **`time-to-live` must outlive `publish-interval`**, or an instance disappears from the graph
 > between two of its own writes. The defaults leave a factor of four.
@@ -82,7 +84,8 @@ limits and the tokens of a Redis shared with them included — and none is issue
 
 The coverage names how many instances answered — `3 instances, via Redis` — or says that none
 has published yet, so an empty graph is never mistaken for a quiet gateway. When Redis cannot
-be reached the source reports `Redis unavailable` rather than failing.
+be reached, or does not answer within `timeout`, the source reports `Redis unavailable` rather
+than failing.
 
 ## Sample
 

@@ -20,7 +20,6 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -37,7 +36,6 @@ import io.swagger.v3.parser.core.models.ParseOptions;
 import io.swagger.v3.parser.core.models.SwaggerParseResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
@@ -65,8 +63,6 @@ import org.springframework.web.reactive.function.client.WebClient;
 public class ContractCatalog implements ApiToolSource {
 
 	private static final Logger LOG = LoggerFactory.getLogger(ContractCatalog.class);
-
-	private static final Duration SOURCE_TIMEOUT = Duration.ofSeconds(5);
 
 	private static final String REWRITE_PATH = "RewritePath";
 
@@ -108,13 +104,13 @@ public class ContractCatalog implements ApiToolSource {
 			AtomicBoolean sourcesRead = new AtomicBoolean(true);
 			Set<String> unread = ConcurrentHashMap.newKeySet();
 			Set<DocumentedService> documented = ConcurrentHashMap.newKeySet();
-			return Flux.fromIterable(RouteDefinitionSources.sources(this.locators))
-				.flatMap((locator) -> RouteDefinitionSources.read(locator, SOURCE_TIMEOUT).onErrorResume((ex) -> {
-					LOG.warn("Route definition source {} could not be read", RouteDefinitionSources.name(locator), ex);
+			return RouteDefinitionSources.readAll(this.locators).flatMapIterable((read) -> {
+				if (read.failed()) {
+					LOG.warn("Route definition source {} could not be read", read.name(), read.failure());
 					sourcesRead.set(false);
-					return Mono.just(List.of());
-				}))
-				.flatMapIterable((definitions) -> definitions)
+				}
+				return read.definitions();
+			})
 				.mapNotNull((definition) -> service(definition, this.gatewayUri))
 				.doOnNext(documented::add)
 				.flatMap((service) -> tools(service).onErrorResume((ex) -> {

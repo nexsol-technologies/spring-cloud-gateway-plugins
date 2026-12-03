@@ -45,6 +45,12 @@ being audited), and the [OpenAPI hub](../../spring-cloud-gateway-hub-openapi/REA
 its documentation endpoints, which a Swagger console polls relentlessly. Both are additive
 and neither affects the per-route `Audit` filter.
 
+With both on, an exchange is audited once. A route carrying the `Audit` filter publishes the
+event it publishes without the web filter — the request as the route transmits it, behind the
+filters declared ahead of `Audit` — and the web filter publishes nothing for that exchange. The
+web filter audits everything else: the routes without the filter, and an exchange that ended
+before reaching it. On a path in `exclude-paths` the web filter stays out of the way.
+
 ## Configuration
 
 All properties are under `spring.cloud.gateway.server.webflux.audit`.

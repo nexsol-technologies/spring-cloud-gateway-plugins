@@ -19,6 +19,7 @@ package ch.nexsol.gateway.mcp.server.autoconfigure;
 import java.util.ArrayList;
 import java.util.List;
 
+import ch.nexsol.gateway.commons.routes.CachedRouteSources;
 import ch.nexsol.gateway.commons.routes.RouteTester;
 import ch.nexsol.gateway.commons.security.SecuredPaths;
 import ch.nexsol.gateway.mcp.server.GatewayMcpProperties;
@@ -101,26 +102,39 @@ public class GatewayMcpAutoConfiguration {
 		return new GatewayMcpProperties();
 	}
 
+	/**
+	 * The read of the route sources the route tools and resources answer from, kept until
+	 * the gateway refreshes its routes: an agent calling {@code get_route} in a loop must
+	 * not query every source per call.
+	 * @param locators the route definition sources
+	 * @return the cached read
+	 */
 	@Bean
-	RouteTools gatewayMcpRouteTools(ObjectProvider<RouteDefinitionLocator> locators,
+	CachedRouteSources gatewayMcpRouteSources(ObjectProvider<RouteDefinitionLocator> locators) {
+		return new CachedRouteSources(locators);
+	}
+
+	@Bean
+	RouteTools gatewayMcpRouteTools(CachedRouteSources gatewayMcpRouteSources,
 			ObjectProvider<GatewayFilterFactory<?>> filterFactories,
 			ObjectProvider<RoutePredicateFactory<?>> predicateFactories) {
-		return new RouteTools(locators, filterFactories, predicateFactories);
+		return new RouteTools(gatewayMcpRouteSources, filterFactories, predicateFactories);
 	}
 
 	/**
 	 * The route tester, when the console has not already put its own in the context: the
-	 * console's reads its cached inventory, this one the route sources.
+	 * console's reads its cached inventory, this one the read the route tools answer
+	 * from.
 	 * @param routeLocator the route table
-	 * @param locators the route definition sources
+	 * @param gatewayMcpRouteSources the route definition sources
 	 * @param applicationContext the context exposed to the predicates under test
 	 * @return the tester
 	 */
 	@Bean
 	@ConditionalOnMissingBean(RouteTester.class)
 	RouteTester gatewayMcpRouteTester(ObjectProvider<RouteLocator> routeLocator,
-			ObjectProvider<RouteDefinitionLocator> locators, ApplicationContext applicationContext) {
-		return new RouteTester(routeLocator, () -> RouteMatchTools.origins(locators), applicationContext);
+			CachedRouteSources gatewayMcpRouteSources, ApplicationContext applicationContext) {
+		return new RouteTester(routeLocator, () -> RouteMatchTools.origins(gatewayMcpRouteSources), applicationContext);
 	}
 
 	@Bean

@@ -108,7 +108,11 @@ than every one of its requests. An empty `scopes` list is not an empty
 `invalid_scope` instead of granting the client its default scopes.
 
 Tokens are cached and evicted on their JWT `exp` claim, so an expired token is never reused and
-the authorization server is not called on every request. The cache is the one named
+the authorization server is not called on every request. A token carrying no `exp` — an opaque
+token, or a JWT without the claim — is kept for the `expires_in` of the token response that
+issued it; a response announcing no `expires_in` gives a token that is not reused.
+
+The cache is the one named
 `basicauth-token-exchange.cache` in the application `CacheManager` when there is one, otherwise
 the filter keeps the tokens in memory — the host application needs no caching setup. A
 `CacheManager` given its cache names (`spring.cache.cache-names`) has to list
@@ -120,7 +124,9 @@ the tokens between the instances: one exchanges, the others reuse. Such a cache 
 written with blocking calls, so the filter reaches it from a worker thread rather than from the
 one serving the request, which then carries on from that worker thread. An in-memory cache is
 read where the request is. A cache that fails is logged and ignored: the credentials are
-exchanged again.
+exchanged again. Only a token carrying its `exp` is reused by every instance: the `expires_in`
+of an opaque token is known to the instance that obtained it alone, and another instance finding
+it in the cache exchanges the credentials again, its own token replacing the shared one.
 
 The token endpoint is given `token-timeout` to answer. A connection that cannot be made is
 retried twice, within a second or so; a refusal is not retried. Past either, the request is
@@ -177,13 +183,33 @@ The plugin parses the JWT and maps these claims to Spring Security `GrantedAutho
 | `$.permissions` | Additional permissions |
 | `$.roles` | General roles |
 
-Declare further paths to map more claims:
+Declare further paths to map more claims. They are added to the four above:
 
 ```yaml
 spring.security.oauth2.resourceserver.granted-authorities-mapping:
   json-path:
     - '$.my-custom-roles'
 ```
+
+To map the declared paths alone, switch the four default ones off:
+
+```yaml
+spring.security.oauth2.resourceserver.granted-authorities-mapping:
+  default:
+    enable: false            # the paths under json-path are then the only ones read
+  json-path:
+    - '$.my-custom-roles'
+```
+
+All properties are under `spring.security.oauth2.resourceserver.granted-authorities-mapping`.
+
+| Property | Default | What it does |
+| --- | --- | --- |
+| `...granted-authorities-mapping.json-path` | — | JSON paths of further claims to map to authorities |
+| `...granted-authorities-mapping.default.enable` | `true` | Whether the four default paths are read. `false` with no `json-path` leaves only the `SCOPE_` authorities Spring Security derives from the token |
+
+`granted-authorities-mapping` is one object holding a `json-path` list. A list of mappings
+(`granted-authorities-mapping[0].json-path`) is not read, and the four default paths apply.
 
 ## Multitenancy
 

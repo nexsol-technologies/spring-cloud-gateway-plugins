@@ -33,8 +33,9 @@ INFO  c.n.g.s.audit.AuditEventListener : audit {request.method=GET, request.path
 | http://localhost:8205/audited-httpbin/get | Yes — the route carries the `Audit` filter |
 | http://localhost:8205/not-audited/get | No — same backend, no filter |
 
-The `global` profile swaps the per-route filter for the web filter and audits **everything**
-the gateway answers, the actuator endpoints included:
+The `global` profile turns the web filter on and audits **everything** the gateway answers,
+the actuator endpoints included. The routes keep their `Audit` filter, and each exchange still
+publishes one event — the route filter's where a route carries one, the web filter's elsewhere:
 
 ```console
 mvn spring-boot:run -Dspring-boot.run.profiles=global

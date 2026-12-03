@@ -44,6 +44,7 @@ spring.cloud.gateway.server.webflux.metrics:
     instance-key-prefix: "gateway:instances:"
     publish-interval: 10s
     time-to-live: 45s
+    timeout: 5s                  # how long a reading waits for Redis
     # Where this instance is reachable. Leave it unset: the address is guessed, and the
     # guess holds on a compose network, a pod network and a flat network alike. A literal
     # here would be published by every instance, which is worse than not setting it — see
@@ -58,6 +59,7 @@ spring.cloud.gateway.server.webflux.metrics:
 | `...redis.instance-key-prefix` | `gateway:instances:` | Prefix of the instance figures key each instance writes under |
 | `...redis.publish-interval` | `10s` | How often an instance publishes its figures |
 | `...redis.time-to-live` | `45s` | How long a published key survives |
+| `...redis.timeout` | `5s` | How long a reading waits for Redis before the views report `Redis unavailable` |
 | `...redis.instance-uri` | — | Where this instance is reachable, published with its figures; guessed when unset |
 | `...redis.instance-scheme` | `http` | Scheme the guessed address is built with; ignored when `instance-uri` is set |
 
@@ -138,7 +140,8 @@ limits and the tokens of a Redis shared with them included — and none is issue
   [Prometheus source](../spring-cloud-gateway-metrics-prometheus/README.md) keeps history.
 
 An entry that cannot be read is skipped rather than costing the figures of every other
-instance. If Redis is unreachable, the views report no data and say so.
+instance. If Redis is unreachable, or does not answer within `timeout`, the views report no
+data and say so.
 
 ## Sample
 

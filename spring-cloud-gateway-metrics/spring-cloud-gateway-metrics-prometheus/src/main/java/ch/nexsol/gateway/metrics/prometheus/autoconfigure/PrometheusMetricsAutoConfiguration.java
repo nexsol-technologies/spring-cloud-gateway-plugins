@@ -16,7 +16,7 @@
 
 package ch.nexsol.gateway.metrics.prometheus.autoconfigure;
 
-import ch.nexsol.gateway.commons.CodecLimits;
+import ch.nexsol.gateway.commons.prometheus.PrometheusWebClients;
 import ch.nexsol.gateway.metrics.InstanceMetricsSource;
 import ch.nexsol.gateway.metrics.MetricsProperties;
 import ch.nexsol.gateway.metrics.RouteMetricsSource;
@@ -32,8 +32,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.util.StringUtils;
-import org.springframework.util.unit.DataSize;
 import org.springframework.web.reactive.function.client.WebClient;
 
 /**
@@ -86,20 +84,8 @@ public class PrometheusMetricsAutoConfiguration {
 		@Bean
 		@ConditionalOnMissingBean(name = "prometheusMetricsWebClient")
 		WebClient prometheusMetricsWebClient(WebClient.Builder builder, PrometheusMetricsProperties properties) {
-			WebClient.Builder prometheus = builder.baseUrl(properties.getUrl());
-			DataSize maxResponseSize = properties.getMaxResponseSize();
-			if (maxResponseSize != null) {
-				prometheus = prometheus.codecs((codecs) -> codecs.defaultCodecs()
-					.maxInMemorySize(CodecLimits.maxInMemoryBytes(maxResponseSize)));
-			}
-			if (StringUtils.hasText(properties.getUsername())) {
-				prometheus = prometheus.defaultHeaders((headers) -> headers.setBasicAuth(properties.getUsername(),
-						(properties.getPassword() != null) ? properties.getPassword() : ""));
-			}
-			else if (StringUtils.hasText(properties.getToken())) {
-				prometheus = prometheus.defaultHeaders((headers) -> headers.setBearerAuth(properties.getToken()));
-			}
-			return prometheus.build();
+			return PrometheusWebClients.create(builder, properties.getUrl(), properties.getMaxResponseSize(),
+					properties.getUsername(), properties.getPassword(), properties.getToken());
 		}
 
 		/**

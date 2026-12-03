@@ -11,6 +11,7 @@
 
 	var dataUrl = tbody.getAttribute('data-url') || '/ui/passive-scan/routes/data';
 	var findingsUrl = tbody.getAttribute('data-findings-url') || '/ui/passive-scan/findings';
+	var summaryUrl = tbody.getAttribute('data-summary-url') || '/ui/passive-scan/summary';
 	var CIRCUMFERENCE = 2 * Math.PI * 50;
 	var POLL_MS = 3000;
 	var all = [];
@@ -243,10 +244,17 @@
 	function load() {
 		// The scores and the findings behind them are one reading: a read that failed
 		// leaves on screen what the last one found.
-		Promise.all([window.gatewayUi.getJson(dataUrl), window.gatewayUi.getJson(findingsUrl + '?limit=1000')])
+		Promise.all([window.gatewayUi.getJson(dataUrl), window.gatewayUi.getJson(findingsUrl + '?limit=1000'),
+			// Read for the coverage line alone: failing, it must not hold the scores back.
+			window.gatewayUi.getJson(summaryUrl).catch(function () {
+				return null;
+			})])
 			.then(function (results) {
 				all = results[0] || [];
 				findingsByRoute = groupFindings(results[1] || []);
+				// Where the findings behind the scores come from, when a store consolidates
+				// several instances.
+				sel('psr-fleet').textContent = (results[2] && results[2].coverage) ? results[2].coverage : '';
 				window.gatewayUi.read('psr-age');
 				draw();
 			})

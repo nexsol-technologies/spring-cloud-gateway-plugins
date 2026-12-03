@@ -21,7 +21,8 @@ spring.cloud.gateway.server.webflux.audit:
   web-filter:
     # Off by default: only the routes carrying the Audit filter are audited. The 'global'
     # profile turns it on, and then everything the gateway answers is audited, the pages
-    # it serves itself included.
+    # it serves itself included. A route carrying the Audit filter is still audited once:
+    # its filter publishes the event, the web filter stays silent for that exchange.
     enabled: false
 
 spring.cloud.gateway.server.webflux:
@@ -142,8 +143,8 @@ spring.cloud.gateway.server.webflux.audit:
   r2dbc:
     table: audit_event
 ---
-# Audits every request instead of the routes carrying the Audit filter, the actuator
-# endpoints included. The console excludes the paths it serves itself, so browsing /ui
+# Audits every request, the actuator endpoints included, not only the routes carrying the
+# Audit filter; those are still audited once per request. The console excludes the paths it serves itself, so browsing /ui
 # does not fill the trail with its own traffic. Combine it with a provider:
 #   mvn spring-boot:run -Dspring-boot.run.profiles=global,redis
 spring:

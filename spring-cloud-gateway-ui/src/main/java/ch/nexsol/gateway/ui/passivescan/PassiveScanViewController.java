@@ -22,7 +22,6 @@ import java.util.Locale;
 import ch.nexsol.gateway.pentest.core.model.AggregatedFinding;
 import ch.nexsol.gateway.pentest.core.model.Finding;
 import ch.nexsol.gateway.pentest.core.store.FindingStore;
-import ch.nexsol.gateway.pentest.core.store.FindingSummary;
 import ch.nexsol.gateway.pentest.passive.coverage.CategoryCoverage;
 import ch.nexsol.gateway.pentest.passive.coverage.PassiveCoverage;
 import ch.nexsol.gateway.pentest.passive.score.RouteScore;
@@ -90,8 +89,8 @@ public class PassiveScanViewController {
 
 	@GetMapping("/summary")
 	@ResponseBody
-	public FindingSummary summary() {
-		return this.store.summary();
+	public FindingSummaryView summary() {
+		return FindingSummaryView.of(this.store);
 	}
 
 	@GetMapping("/coverage")

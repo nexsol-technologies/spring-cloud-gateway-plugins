@@ -30,7 +30,7 @@ spring.cloud.gateway.server.webflux.hub-openapi:
     concurrency: 16          # services probed at the same time
     max-connections: 50      # size of the pool dedicated to the probes
     cache-ttl: 5m            # how long a probe result is remembered
-    failure-cache-ttl: 30s   # how long an unreachable service is left alone; 0 probes it on every refresh
+    failure-cache-ttl: 30s   # how long an unreachable or failing service is left alone; 0 probes it on every refresh
   security:
     issuer: GATEWAY          # DOCUMENT (default) | GATEWAY
   max-document-size: 2MB     # largest contract the rewriting may hold in memory
@@ -45,7 +45,7 @@ spring.cloud.gateway.server.webflux.hub-openapi:
 | `...hub-openapi.discovery.concurrency` | `16` | Services probed at the same time, whatever the size of the registry |
 | `...hub-openapi.discovery.max-connections` | `50` | Connection pool dedicated to the probes, so they never compete with routed traffic |
 | `...hub-openapi.discovery.cache-ttl` | `5m` | How long a probe result is remembered; `0` probes on every refresh |
-| `...hub-openapi.discovery.failure-cache-ttl` | `30s` | How long a service that could not be reached is left alone before being probed again; `0` probes it on every refresh |
+| `...hub-openapi.discovery.failure-cache-ttl` | `30s` | How long a service that could not be reached, or answered a server error on its candidate paths, is left alone before being probed again; `0` probes it on every refresh. A refusal (`401`, `403`) is probed on every refresh regardless |
 | `...hub-openapi.security.issuer` | `DOCUMENT` | Which issuer the documents advertise: `DOCUMENT` or `GATEWAY` |
 | `...hub-openapi.max-document-size` | `2MB` | Largest contract the rewriting holds in memory; see [A contract too large to be rewritten](#a-contract-too-large-to-be-rewritten) |
 | `...hub-openapi.security-chain-enabled` | `true` | Whether the plugin contributes its own `SecurityWebFilterChain` |
@@ -115,9 +115,19 @@ gateway stops routing.
 
 Only a service that answered **"not there"** has its result cached for `cache-ttl`. A service
 that answered a server error, or refused to hand its document over, has said nothing about
-having one: it is probed again on the next refresh. A service that could not be reached is left
-alone for `failure-cache-ttl`, then probed again: one that was down when the gateway started
-appears within that time of coming back, without waiting for `cache-ttl`.
+having one. A service that could not be reached, or answered a server error, is left alone for
+`failure-cache-ttl`, then probed again: one that was down when the gateway started appears
+within that time of coming back, without waiting for `cache-ttl`. A service that refused its
+document on any candidate path is probed again on the next refresh.
+
+The hub probes the first instance the discovery client lists for a service, and a registry such
+as Eureka lists them in a different order after each fetch. A service whose document was found
+keeps it when the instance probed next cannot be reached or answers a server error: the path
+found earlier stands, that instance is left alone for `failure-cache-ttl`, and an `INFO` line
+says so once. An instance answering "not there" on every candidate path, or refusing the
+document, takes the service out of the hub at once. So does an hour without any probe finding
+the document again: a registry that keeps listing instances stopped for good does not keep
+their service in the hub.
 
 Probing an instance stops as soon as it turns out to be unreachable, instead of trying the
 remaining paths — they lead to the same instance and fail the same way. An unreachable service

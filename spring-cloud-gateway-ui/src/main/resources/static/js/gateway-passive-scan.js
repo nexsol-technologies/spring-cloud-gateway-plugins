@@ -243,6 +243,15 @@
 			});
 	}
 
+	// Where the findings come from, when a store consolidates several instances: how many
+	// it read, or that it could not read them and the rows below are the last it found.
+	function renderFleet(summary) {
+		var fleet = sel('ps-fleet');
+		if (fleet) {
+			fleet.textContent = (summary && summary.coverage) ? summary.coverage : '';
+		}
+	}
+
 	function load() {
 		var params = new URLSearchParams({
 			severity: sel('ps-severity').value,
@@ -262,6 +271,7 @@
 					render(results[0] || []);
 				});
 				renderSummary(results[1]);
+				renderFleet(results[1]);
 				window.gatewayUi.read('ps-age');
 			})
 			.catch(function () {

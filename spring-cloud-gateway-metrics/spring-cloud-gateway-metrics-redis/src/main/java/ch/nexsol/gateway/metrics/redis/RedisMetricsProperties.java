@@ -67,6 +67,11 @@ public class RedisMetricsProperties {
 	private Duration timeToLive = Duration.ofSeconds(45);
 
 	/**
+	 * How long to wait for Redis before reporting no data.
+	 */
+	private Duration timeout = Duration.ofSeconds(5);
+
+	/**
 	 * @return the key prefix
 	 */
 	public String getKeyPrefix() {
@@ -136,6 +141,20 @@ public class RedisMetricsProperties {
 	 */
 	public void setTimeToLive(Duration timeToLive) {
 		this.timeToLive = timeToLive;
+	}
+
+	/**
+	 * @return the read timeout
+	 */
+	public Duration getTimeout() {
+		return this.timeout;
+	}
+
+	/**
+	 * @param timeout the read timeout
+	 */
+	public void setTimeout(Duration timeout) {
+		this.timeout = timeout;
 	}
 
 }

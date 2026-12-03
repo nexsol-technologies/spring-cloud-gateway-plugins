@@ -16,11 +16,13 @@
 
 package ch.nexsol.gateway.oauth2.autoconfigure;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import ch.nexsol.gateway.oauth2.resourceserver.ResourceServerPluginsProperties;
+import ch.nexsol.gateway.oauth2.resourceserver.ResourceServerPluginsProperties.JsonPathGrantedAuthorityProperties;
 import ch.nexsol.gateway.oauth2.resourceserver.authorities.ConfigurableJwtGrantedAuthoritiesConverter;
 import ch.nexsol.gateway.oauth2.resourceserver.authorities.DefaultJwtGrantedAuthoritiesConverter;
-import ch.nexsol.gateway.oauth2.resourceserver.authorities.condition.ConfigurableJwtGrantedAuthoritiesConfiguredCondition;
-import ch.nexsol.gateway.oauth2.resourceserver.authorities.condition.OnMissingConfigurableJwtGrantedAuthoritiesConfiguredCondition;
 import ch.nexsol.gateway.oauth2.resourceserver.multitenancy.TrustedIssuerJwtReactiveAuthenticationManagerResolver;
 import ch.nexsol.gateway.oauth2.resourceserver.multitenancy.condition.MultitenancyConfiguredCondition;
 import ch.nexsol.gateway.oauth2.resourceserver.multitenancy.condition.OnMissingMultitenancyConfiguredCondition;
@@ -48,24 +50,26 @@ import org.springframework.web.server.ServerWebExchange;
 
 /**
  * Auto-configuration for the OAuth 2.0 resource server support, wiring the JWT granted
- * authorities converters and the reactive multi-tenant authentication manager resolvers.
+ * authorities converter and the reactive multi-tenant authentication manager resolvers.
  */
 @AutoConfiguration
 public class ResourceServerAutoConfiguration {
 
 	@Bean
-	@Conditional(ConfigurableJwtGrantedAuthoritiesConfiguredCondition.class)
-	Converter<Jwt, AbstractAuthenticationToken> configurableJwtGrantedAuthoritiesConverter(
-			ResourceServerPluginsProperties resourceServerPluginsProperties) {
-		return new ConfigurableJwtGrantedAuthoritiesConverter(
-				resourceServerPluginsProperties.getGrantedAuthoritiesMapping().getJsonPath());
-	}
-
-	@Bean
-	@Conditional(OnMissingConfigurableJwtGrantedAuthoritiesConfiguredCondition.class)
 	Converter<Jwt, AbstractAuthenticationToken> defaultJwtGrantedAuthoritiesConverter(
+			ResourceServerPluginsProperties resourceServerPluginsProperties,
 			@Value("${spring.cloud.gateway.server.webflux.oauth2.resource-name:${spring.application.name}}") String resourceName) {
-		return new DefaultJwtGrantedAuthoritiesConverter(resourceName);
+		// The mapping is absent when nothing is declared under it, which is the usual
+		// case: the claim paths read by default are then the only ones.
+		JsonPathGrantedAuthorityProperties mapping = resourceServerPluginsProperties.getGrantedAuthoritiesMapping();
+		List<String> paths = new ArrayList<>();
+		if (mapping == null || mapping.getDefault().isEnable()) {
+			paths.addAll(DefaultJwtGrantedAuthoritiesConverter.paths(resourceName));
+		}
+		if (mapping != null && !mapping.isEnabledDefault()) {
+			paths.addAll(mapping.getJsonPath());
+		}
+		return new ConfigurableJwtGrantedAuthoritiesConverter(paths);
 	}
 
 	@Bean

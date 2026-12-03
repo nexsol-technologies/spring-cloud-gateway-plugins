@@ -17,9 +17,9 @@
 package ch.nexsol.gateway.metrics.redis;
 
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import ch.nexsol.gateway.commons.redis.InstanceIndex;
+import ch.nexsol.gateway.commons.redis.InstancePayloadReader;
 import ch.nexsol.gateway.metrics.RouteMetric;
 import ch.nexsol.gateway.metrics.RouteMetricsAggregator;
 import ch.nexsol.gateway.metrics.RouteMetricsSnapshot;
@@ -28,7 +28,6 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
@@ -50,9 +49,7 @@ public class RedisRouteMetricsSource implements RouteMetricsSource {
 	private static final TypeReference<List<RouteMetric>> METRIC_LIST = new TypeReference<>() {
 	};
 
-	private final ObjectMapper objectMapper;
-
-	private final InstanceIndex index;
+	private final InstancePayloadReader<List<RouteMetric>> reader;
 
 	/**
 	 * Creates the source reading the published figures.
@@ -62,47 +59,19 @@ public class RedisRouteMetricsSource implements RouteMetricsSource {
 	 */
 	public RedisRouteMetricsSource(ReactiveStringRedisTemplate redisTemplate, RedisMetricsProperties properties,
 			ObjectMapper objectMapper) {
-		this.objectMapper = objectMapper;
-		this.index = new InstanceIndex(redisTemplate, properties.getKeyPrefix(), properties.getTimeToLive());
+		this.reader = new InstancePayloadReader<>(
+				new InstanceIndex(redisTemplate, properties.getKeyPrefix(), properties.getTimeToLive()),
+				properties.getTimeout(), (payload) -> objectMapper.readValue(payload, METRIC_LIST), "route metrics",
+				LOG);
 	}
 
 	@Override
 	public Mono<RouteMetricsSnapshot> collect() {
-		// Deferred so the counter belongs to one subscription. Created at assembly time
-		// it would be shared by every subscriber, and a second reading of the same mono
-		// would report twice the instances.
-		return Mono.defer(() -> {
-			AtomicInteger instances = new AtomicInteger();
-			return this.index.values()
-				.flatMapMany(Flux::fromIterable)
-				.flatMap((payload) -> read(payload).doOnNext((metrics) -> instances.incrementAndGet()))
-				.flatMapIterable((metrics) -> metrics)
-				.collectList()
-				.map((partials) -> new RouteMetricsSnapshot(coverage(instances.get()),
-						RouteMetricsAggregator.merge(partials)));
-		}).onErrorResume((ex) -> {
-			LOG.warn("Could not read the route metrics from Redis: {}", ex.getMessage());
-			return Mono.just(RouteMetricsSnapshot.empty("Redis unavailable"));
-		});
-	}
-
-	private String coverage(int instances) {
-		if (instances == 0) {
-			return "no instance published its figures yet";
-		}
-		return instances + ((instances == 1) ? " instance" : " instances") + ", via Redis";
-	}
-
-	private Flux<List<RouteMetric>> read(String payload) {
-		try {
-			return Flux.just(this.objectMapper.readValue(payload, METRIC_LIST));
-		}
-		catch (Exception ex) {
-			// A key written by an older version, or by something else entirely, must not
-			// cost the figures of every other instance.
-			LOG.warn("Ignoring an unreadable route metrics entry: {}", ex.getMessage());
-			return Flux.empty();
-		}
+		return this.reader.read(
+				(published) -> new RouteMetricsSnapshot(
+						InstancePayloadReader.coverage(published.size(), "no instance published its figures yet"),
+						RouteMetricsAggregator.merge(published.stream().flatMap(List::stream).toList())),
+				RouteMetricsSnapshot::empty);
 	}
 
 }

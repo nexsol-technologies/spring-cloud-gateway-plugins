@@ -18,6 +18,7 @@ package ch.nexsol.gateway.openapi.autoconfigure;
 
 import java.util.List;
 
+import ch.nexsol.gateway.commons.security.PathPatternIndexMatcher;
 import ch.nexsol.gateway.commons.security.SecuredPaths;
 import ch.nexsol.gateway.openapi.hub.HubOpenapiPaths;
 import ch.nexsol.gateway.openapi.hub.discovery.HubDiscoveryRouteLocator;
@@ -35,7 +36,6 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.web.server.SecurityWebFilterChain;
-import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers;
 
 import static org.springframework.security.config.Customizer.withDefaults;
 
@@ -91,8 +91,8 @@ public class HubApiSecurityAutoConfiguration {
 			ObjectProvider<SwaggerUiConfigProperties> swaggerUiProperties) {
 		http.cors(withDefaults());
 		http.csrf(ServerHttpSecurity.CsrfSpec::disable);
-		http.securityMatcher(ServerWebExchangeMatchers.pathMatchers(
-				HubOpenapiPaths.documentationPaths(springDocProperties, swaggerUiProperties).toArray(String[]::new)));
+		http.securityMatcher(new PathPatternIndexMatcher(
+				HubOpenapiPaths.documentationPaths(springDocProperties, swaggerUiProperties)));
 		http.authorizeExchange((spec) -> spec.anyExchange().permitAll());
 		return http.build();
 	}

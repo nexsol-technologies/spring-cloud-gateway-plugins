@@ -18,6 +18,7 @@ package ch.nexsol.gateway.mcp.hub.autoconfigure;
 
 import java.net.URI;
 
+import ch.nexsol.gateway.commons.CodecLimits;
 import ch.nexsol.gateway.mcp.hub.ApiToolInvoker;
 import ch.nexsol.gateway.mcp.hub.ApiToolSource;
 import ch.nexsol.gateway.mcp.hub.ContractCatalog;
@@ -73,8 +74,8 @@ public class GatewayMcpHubAutoConfiguration {
 	/**
 	 * The client the contracts are read and the tool calls made with. It resolves an
 	 * {@code lb://} service through the load balancer when the application has one, and
-	 * buffers a response up to {@code max-response-size}, the larger contracts included.
-	 * @param properties the bridge settings
+	 * buffers a contract up to {@code max-document-size}; the body of a tool call is held
+	 * to {@code max-response-size} by the invoker, whatever the codecs of this client.
 	 * @param hubProperties the hub settings, for the size a contract may reach
 	 * @param loadBalancer the load balancer filter, when the application has one
 	 * @return the client
@@ -83,10 +84,9 @@ public class GatewayMcpHubAutoConfiguration {
 	// receiving it wherever it asks for a WebClient.
 	@Bean(defaultCandidate = false)
 	@ConditionalOnMissingBean(name = "gatewayMcpHubWebClient")
-	WebClient gatewayMcpHubWebClient(McpHubProperties properties, HubOpenapiProperties hubProperties,
+	WebClient gatewayMcpHubWebClient(HubOpenapiProperties hubProperties,
 			ObjectProvider<ReactorLoadBalancerExchangeFilterFunction> loadBalancer) {
-		long bytes = Math.max(properties.getMaxResponseSize().toBytes(), hubProperties.getMaxDocumentSize().toBytes());
-		int limit = (int) Math.min(bytes, Integer.MAX_VALUE);
+		int limit = CodecLimits.maxInMemoryBytes(hubProperties.getMaxDocumentSize());
 		WebClient.Builder builder = WebClient.builder()
 			.exchangeStrategies(ExchangeStrategies.builder()
 				.codecs((codecs) -> codecs.defaultCodecs().maxInMemorySize(limit))
@@ -107,7 +107,8 @@ public class GatewayMcpHubAutoConfiguration {
 	@Bean
 	ApiToolInvoker gatewayMcpHubInvoker(@Qualifier("gatewayMcpHubWebClient") WebClient gatewayMcpHubWebClient,
 			McpHubProperties properties) {
-		return new ApiToolInvoker(gatewayMcpHubWebClient, properties.getTimeout(), properties.isConfirmWrites());
+		return new ApiToolInvoker(gatewayMcpHubWebClient, properties.getTimeout(), properties.isConfirmWrites(),
+				properties.getMaxResponseSize());
 	}
 
 	/**

@@ -60,6 +60,8 @@ public class OpenapiService implements DisposableBean {
 
 	private static final List<String> DEFAULT_PATHS = List.of("/v3/api-docs.json", "/v3/api-docs.yaml", "/v3/api-docs");
 
+	private static final Duration KNOWN_FOR = Duration.ofHours(1);
+
 	private final ReactiveDiscoveryClient discoveryClient;
 
 	private final WebClient webClient;
@@ -81,6 +83,20 @@ public class OpenapiService implements DisposableBean {
 	private final Map<String, Reported> reported = new ConcurrentHashMap<>();
 
 	/**
+	 * The path each service was last found to serve its document at. A probe that tells
+	 * nothing of the document &mdash; an instance out of reach, or answering server
+	 * errors &mdash; falls back on it: a registry such as Eureka hands the instances of a
+	 * service in a different order after each fetch, so the one probed is seldom the one
+	 * the document was found on, and one of them failing must not take out of the hub a
+	 * service the others serve. It stands for a time after the document was last found,
+	 * not for as long as the registry lists the service: some registries go on listing
+	 * instances that stopped for good.
+	 */
+	private final Map<String, Known> known = new ConcurrentHashMap<>();
+
+	private final Duration knownFor;
+
+	/**
 	 * Creates a new service backed by the given discovery client, probing with the
 	 * default settings.
 	 * @param discoveryClient the reactive discovery client used to resolve service
@@ -100,6 +116,7 @@ public class OpenapiService implements DisposableBean {
 		this.discoveryClient = discoveryClient;
 		this.cacheTtl = properties.getCacheTtl();
 		this.failureCacheTtl = properties.getFailureCacheTtl();
+		this.knownFor = KNOWN_FOR;
 		// A pool of its own: probing must never take the connections the gateway proxies
 		// its traffic on, and the default pool is sized for a handful of connections.
 		this.connectionProvider = ConnectionProvider.builder("hub-openapi-discovery")
@@ -120,10 +137,16 @@ public class OpenapiService implements DisposableBean {
 
 	OpenapiService(ReactiveDiscoveryClient discoveryClient, WebClient webClient, Duration cacheTtl,
 			Duration failureCacheTtl) {
+		this(discoveryClient, webClient, cacheTtl, failureCacheTtl, KNOWN_FOR);
+	}
+
+	OpenapiService(ReactiveDiscoveryClient discoveryClient, WebClient webClient, Duration cacheTtl,
+			Duration failureCacheTtl, Duration knownFor) {
 		this.discoveryClient = discoveryClient;
 		this.webClient = webClient;
 		this.cacheTtl = cacheTtl;
 		this.failureCacheTtl = failureCacheTtl;
+		this.knownFor = knownFor;
 		this.connectionProvider = null;
 	}
 
@@ -140,7 +163,7 @@ public class OpenapiService implements DisposableBean {
 		// route has no instance, rather than emitting NoSuchElementException.
 		return this.discoveryClient.getInstances(routeId)
 			.next()
-			.flatMap((si) -> discoverOpenapiUrl(si, routeDefinition));
+			.flatMap((si) -> discoverOpenapiUrl(routeId, si, routeDefinition));
 	}
 
 	/**
@@ -153,13 +176,17 @@ public class OpenapiService implements DisposableBean {
 		}
 	}
 
-	private Mono<OpenapiDiscover> discoverOpenapiUrl(ServiceInstance serviceInstance, RouteDefinition routeDefinition) {
+	private Mono<OpenapiDiscover> discoverOpenapiUrl(String serviceId, ServiceInstance serviceInstance,
+			RouteDefinition routeDefinition) {
 		URI uri = serviceInstance.getUri();
+		String knownPath = knownPath(serviceId);
 
 		CacheEntry cached = lookUpCache(uri);
 		if (cached != null) {
-			return (cached.path() != null) ? Mono.just(new OpenapiDiscover(cached.path(), routeDefinition))
-					: Mono.empty();
+			// An instance left alone after a probe that told nothing of the document
+			// says nothing against the one the service was found to serve.
+			String path = cached.unanswered() ? knownPath : cached.path();
+			return (path != null) ? Mono.just(new OpenapiDiscover(path, routeDefinition)) : Mono.empty();
 		}
 
 		String declaredPath = serviceInstance.getMetadata()
@@ -177,13 +204,14 @@ public class OpenapiService implements DisposableBean {
 			.concatMap((path) -> probe(uri, path, routeDefinition))
 			.takeUntil(Probe::settles)
 			.collectList()
-			.flatMap((probes) -> toDiscover(uri, probes, routeId(routeDefinition)));
+			.flatMap((probes) -> toDiscover(serviceId, uri, probes, routeId(routeDefinition)));
 	}
 
-	private Mono<OpenapiDiscover> toDiscover(URI uri, List<Probe> probes, String routeId) {
+	private Mono<OpenapiDiscover> toDiscover(String serviceId, URI uri, List<Probe> probes, String routeId) {
 		Probe last = probes.get(probes.size() - 1);
 		if (last.found()) {
 			cache(uri, last.path());
+			remember(serviceId, last.path());
 			this.reported.remove(uri.toString());
 			return Mono.just(new OpenapiDiscover(last.path(), last.routeDefinition()));
 		}
@@ -200,17 +228,58 @@ public class OpenapiService implements DisposableBean {
 			.orElse(null);
 		if (unresolved == null) {
 			cache(uri, null);
+			this.known.remove(serviceId);
 			this.reported.remove(uri.toString());
 			LOG.debug("No OpenAPI document under {} for route {}; it is left out of the hub", uri, routeId);
 			return Mono.empty();
 		}
-		report(uri, unresolved, routeId);
-		if (unresolved.outcome() == Probe.Outcome.FAILED && this.failureCacheTtl.isPositive()) {
-			// Asked for: an instance out of reach costs a full timeout every time it is
-			// probed, and the refresh waits for it.
-			this.cache.put(uri.toString(), new CacheEntry(null, Instant.now().plus(this.failureCacheTtl)));
+		Probe refused = probes.stream()
+			.filter((probe) -> probe.outcome() == Probe.Outcome.DENIED)
+			.findFirst()
+			.orElse(null);
+		if (refused != null) {
+			// A refusal is probed again on every refresh, so that a fixed authorization
+			// rule shows on the next one; and a document the hub is refused is not one
+			// it can go on serving. It is the refusal that is reported, whatever another
+			// path answered before it: that is what keeps the service out.
+			this.known.remove(serviceId);
+			report(uri, refused, routeId, false);
+			return Mono.empty();
 		}
-		return Mono.empty();
+		if (this.failureCacheTtl.isPositive()) {
+			// Asked for: an instance out of reach costs a full timeout every time it is
+			// probed, and the refresh waits for it; one answering server errors costs
+			// every candidate path, on every reader of the route sources. Never over a
+			// document another of those readers found on this instance meanwhile.
+			Instant now = Instant.now();
+			// Evicted here too: with the cache of the probes disabled nothing else comes
+			// by, and every instance that left would keep its entry.
+			this.cache.values().removeIf((entry) -> entry.expiresAt().isBefore(now));
+			this.cache.merge(uri.toString(), new CacheEntry(null, now.plus(this.failureCacheTtl), true), (present,
+					leftAlone) -> (present.path() != null && present.expiresAt().isAfter(now)) ? present : leftAlone);
+		}
+		String knownPath = knownPath(serviceId);
+		report(uri, unresolved, routeId, knownPath != null);
+		return (knownPath != null) ? Mono.just(new OpenapiDiscover(knownPath, last.routeDefinition())) : Mono.empty();
+	}
+
+	private void remember(String serviceId, String path) {
+		Instant now = Instant.now();
+		// Evict along the way the documents that were not found again in time.
+		this.known.values().removeIf((entry) -> entry.foundAt().plus(this.knownFor).isBefore(now));
+		this.known.put(serviceId, new Known(path, now));
+	}
+
+	private String knownPath(String serviceId) {
+		Known entry = this.known.get(serviceId);
+		if (entry == null) {
+			return null;
+		}
+		if (entry.foundAt().plus(this.knownFor).isBefore(Instant.now())) {
+			this.known.remove(serviceId, entry);
+			return null;
+		}
+		return entry.path();
 	}
 
 	/**
@@ -218,22 +287,28 @@ public class OpenapiService implements DisposableBean {
 	 * hub and why. A service without a document is a normal thing and stays silent; a
 	 * service that has one and will not hand it over is a configuration to fix.
 	 */
-	private void report(URI uri, Probe probe, String routeId) {
+	private void report(URI uri, Probe probe, String routeId, boolean kept) {
 		Instant now = Instant.now();
 		this.reported.values().removeIf((entry) -> entry.expiresAt().isBefore(now));
 		Reported previous = this.reported.put(uri.toString(),
 				new Reported(probe.outcome(), now.plus(reportInterval())));
 		if (previous != null && previous.outcome() == probe.outcome()) {
-			LOG.debug("Route {} is still left out of the OpenAPI hub: {} {}", routeId, uri + probe.path(),
-					probe.reason());
+			LOG.debug("Route {} {}: {} {}", routeId,
+					kept ? "still keeps the OpenAPI document found earlier" : "is still left out of the OpenAPI hub",
+					uri + probe.path(), probe.reason());
 			return;
 		}
-		if (probe.outcome() == Probe.Outcome.DENIED) {
+		if (kept) {
+			LOG.info("Route {} keeps the OpenAPI document found earlier: {} {}. It is probed again on a later refresh.",
+					routeId, uri + probe.path(), (probe.outcome() == Probe.Outcome.FAILED)
+							? "could not be reached (" + probe.reason() + ")" : "answered " + probe.reason());
+		}
+		else if (probe.outcome() == Probe.Outcome.DENIED) {
 			LOG.warn("Route {} is left out of the OpenAPI hub: {} answered {}. Its document is protected, and the hub "
 					+ "reads it anonymously.", routeId, uri + probe.path(), probe.reason());
 		}
 		else if (probe.outcome() == Probe.Outcome.UNAVAILABLE) {
-			LOG.warn("Route {} is left out of the OpenAPI hub for now: {} answered {}. It is probed again on the next "
+			LOG.warn("Route {} is left out of the OpenAPI hub for now: {} answered {}. It is probed again on a later "
 					+ "refresh.", routeId, uri + probe.path(), probe.reason());
 		}
 		else {
@@ -293,7 +368,7 @@ public class OpenapiService implements DisposableBean {
 		// not
 		// pile up.
 		this.cache.values().removeIf((entry) -> entry.expiresAt().isBefore(now));
-		this.cache.put(uri.toString(), new CacheEntry(path, now.plus(this.cacheTtl)));
+		this.cache.put(uri.toString(), new CacheEntry(path, now.plus(this.cacheTtl), false));
 	}
 
 	/**
@@ -382,11 +457,22 @@ public class OpenapiService implements DisposableBean {
 	 * What the last probing of a service instance found.
 	 *
 	 * @param path the path the document was found at, or {@code null} when the instance
-	 * confirmed it has none &mdash; or could not be reached, where the configuration asks
-	 * for that to be remembered
+	 * confirmed it has none &mdash; or could not be reached or answered server errors,
+	 * where the configuration asks for that to be remembered
 	 * @param expiresAt the instant the entry stops being trusted
+	 * @param unanswered whether the instance said nothing of the document, as opposed to
+	 * having served it or confirmed it has none
 	 */
-	private record CacheEntry(String path, Instant expiresAt) {
+	private record CacheEntry(String path, Instant expiresAt, boolean unanswered) {
+	}
+
+	/**
+	 * The document a service was last found to serve.
+	 *
+	 * @param path the path the document was found at
+	 * @param foundAt the last time a probe found it there
+	 */
+	private record Known(String path, Instant foundAt) {
 	}
 
 }

@@ -28,6 +28,7 @@ import java.util.stream.Collectors;
 
 import ch.nexsol.gateway.commons.security.IssuerJwtDecoders;
 import ch.nexsol.gateway.commons.security.LocalUserAuthentication;
+import ch.nexsol.gateway.commons.security.PathPatternIndexMatcher;
 import ch.nexsol.gateway.commons.security.SecuredPathsContribution;
 import ch.nexsol.gateway.ui.security.ClaimRoles;
 import ch.nexsol.gateway.ui.security.GatewayUiSecurityProperties;
@@ -217,7 +218,7 @@ public class GatewayUiSecurityAutoConfiguration {
 		http.cors(withDefaults());
 		if (properties.getMode() != GatewayUiSecurityProperties.Mode.AUTHENTICATED) {
 			http.csrf(ServerHttpSecurity.CsrfSpec::disable);
-			http.securityMatcher(ServerWebExchangeMatchers.pathMatchers(paths.toArray(String[]::new)));
+			http.securityMatcher(new PathPatternIndexMatcher(paths));
 			// An open console serves no login page, so the only door the chain can put in
 			// front of the paths that change the gateway is the one a caller carries
 			// itself: credentials, or a Bearer token the resource server validates.
@@ -266,7 +267,7 @@ public class GatewayUiSecurityAutoConfiguration {
 		// front of it was declared open by whoever serves it: the assets the login page
 		// paints with, and the endpoints another plugin has polled without credentials.
 		add(open, List.of(LOGIN_PATH));
-		http.securityMatcher(ServerWebExchangeMatchers.pathMatchers(paths.toArray(String[]::new)));
+		http.securityMatcher(new PathPatternIndexMatcher(paths));
 		exemptFromCsrf(http, csrfExempt);
 		http.authorizeExchange((spec) -> {
 			spec.pathMatchers(open.toArray(String[]::new)).permitAll();

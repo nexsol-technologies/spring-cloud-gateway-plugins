@@ -17,9 +17,9 @@
 package ch.nexsol.gateway.servicegraph.redis;
 
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import ch.nexsol.gateway.commons.redis.InstanceIndex;
+import ch.nexsol.gateway.commons.redis.InstancePayloadReader;
 import ch.nexsol.gateway.servicegraph.GraphEdge;
 import ch.nexsol.gateway.servicegraph.ServiceGraphSnapshot;
 import ch.nexsol.gateway.servicegraph.ServiceGraphSource;
@@ -27,7 +27,6 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
@@ -49,9 +48,7 @@ public class RedisServiceGraphSource implements ServiceGraphSource {
 	private static final TypeReference<List<GraphEdge>> EDGE_LIST = new TypeReference<>() {
 	};
 
-	private final ObjectMapper objectMapper;
-
-	private final InstanceIndex index;
+	private final InstancePayloadReader<List<GraphEdge>> reader;
 
 	/**
 	 * Creates the source reading the published edges.
@@ -61,46 +58,16 @@ public class RedisServiceGraphSource implements ServiceGraphSource {
 	 */
 	public RedisServiceGraphSource(ReactiveStringRedisTemplate redisTemplate, RedisServiceGraphProperties properties,
 			ObjectMapper objectMapper) {
-		this.objectMapper = objectMapper;
-		this.index = new InstanceIndex(redisTemplate, properties.getKeyPrefix(), properties.getTimeToLive());
+		this.reader = new InstancePayloadReader<>(
+				new InstanceIndex(redisTemplate, properties.getKeyPrefix(), properties.getTimeToLive()),
+				properties.getTimeout(), (payload) -> objectMapper.readValue(payload, EDGE_LIST), "service graph", LOG);
 	}
 
 	@Override
 	public Mono<ServiceGraphSnapshot> collect() {
-		// Deferred so the counter belongs to one subscription. Created at assembly time
-		// it would be shared by every subscriber, and a second reading of the same mono
-		// would report twice the instances.
-		return Mono.defer(() -> {
-			AtomicInteger instances = new AtomicInteger();
-			return this.index.values()
-				.flatMapMany(Flux::fromIterable)
-				.flatMap((payload) -> read(payload).doOnNext((edges) -> instances.incrementAndGet()))
-				.flatMapIterable((edges) -> edges)
-				.collectList()
-				.map((partials) -> ServiceGraphSnapshot.of(coverage(instances.get()), partials));
-		}).onErrorResume((ex) -> {
-			LOG.warn("Could not read the service graph from Redis: {}", ex.getMessage());
-			return Mono.just(ServiceGraphSnapshot.empty("Redis unavailable"));
-		});
-	}
-
-	private String coverage(int instances) {
-		if (instances == 0) {
-			return "no instance published its graph yet";
-		}
-		return instances + ((instances == 1) ? " instance" : " instances") + ", via Redis";
-	}
-
-	private Flux<List<GraphEdge>> read(String payload) {
-		try {
-			return Flux.just(this.objectMapper.readValue(payload, EDGE_LIST));
-		}
-		catch (Exception ex) {
-			// A key written by an older version, or by something else entirely, must not
-			// cost the edges of every other instance.
-			LOG.warn("Ignoring an unreadable service graph entry: {}", ex.getMessage());
-			return Flux.empty();
-		}
+		return this.reader.read((published) -> ServiceGraphSnapshot.of(
+				InstancePayloadReader.coverage(published.size(), "no instance published its graph yet"),
+				published.stream().flatMap(List::stream).toList()), ServiceGraphSnapshot::empty);
 	}
 
 }

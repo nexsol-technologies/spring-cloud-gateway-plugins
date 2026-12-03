@@ -17,23 +17,31 @@
 package ch.nexsol.gateway.mcp.hub;
 
 import java.net.URI;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import ch.nexsol.gateway.commons.CodecLimits;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
 
+import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferLimitException;
+import org.springframework.core.io.buffer.DataBufferUtils;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.util.StringUtils;
+import org.springframework.util.unit.DataSize;
+import org.springframework.web.reactive.function.BodyExtractors;
+import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -57,12 +65,27 @@ public class ApiToolInvoker {
 
 	private final boolean confirmWrites;
 
+	private final int maxResponseBytes;
+
 	private final JsonMapper json = JsonMapper.builder().build();
 
 	public ApiToolInvoker(WebClient webClient, Duration timeout, boolean confirmWrites) {
+		this(webClient, timeout, confirmWrites, new McpHubProperties().getMaxResponseSize());
+	}
+
+	/**
+	 * Create an invoker.
+	 * @param webClient the client the calls are made with
+	 * @param timeout the time one call is given
+	 * @param confirmWrites whether a call that changes state needs {@code confirm: true}
+	 * @param maxResponseSize the largest response body handed back; the in-memory limit
+	 * of the client's codecs plays no part in it
+	 */
+	public ApiToolInvoker(WebClient webClient, Duration timeout, boolean confirmWrites, DataSize maxResponseSize) {
 		this.webClient = webClient;
 		this.timeout = timeout;
 		this.confirmWrites = confirmWrites;
+		this.maxResponseBytes = CodecLimits.maxInMemoryBytes(maxResponseSize);
 	}
 
 	/**
@@ -118,9 +141,26 @@ public class ApiToolInvoker {
 			ready = request.contentType(MediaType.APPLICATION_JSON)
 				.bodyValue(this.json.writeValueAsString(arguments.get(operation.bodyArgument())));
 		}
-		return ready.exchangeToMono((response) -> response.bodyToMono(String.class)
-			.defaultIfEmpty("")
-			.map((body) -> result(response.statusCode(), body)));
+		// Read as raw buffers: the client also reads the contracts, and its codecs are
+		// sized for those.
+		return ready.exchangeToMono(
+				(response) -> DataBufferUtils.join(response.body(BodyExtractors.toDataBuffers()), this.maxResponseBytes)
+					.map((buffer) -> bodyText(buffer, response))
+					.defaultIfEmpty("")
+					.map((body) -> result(response.statusCode(), body)));
+	}
+
+	private static String bodyText(DataBuffer buffer, ClientResponse response) {
+		try {
+			Charset charset = response.headers()
+				.contentType()
+				.map(MediaType::getCharset)
+				.orElse(StandardCharsets.UTF_8);
+			return buffer.toString(charset);
+		}
+		finally {
+			DataBufferUtils.release(buffer);
+		}
 	}
 
 	private static URI uri(ApiOperation operation, Map<String, Object> arguments) {

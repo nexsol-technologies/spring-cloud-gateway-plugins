@@ -39,9 +39,19 @@ public class DefaultJwtGrantedAuthoritiesConverter extends ConfigurableJwtGrante
 	 * @param resourceName the resource (client) name whose roles are resolved
 	 */
 	public DefaultJwtGrantedAuthoritiesConverter(String resourceName) {
-		super(List.of(JSONPATH_KEYCLOAK_REALM_ACCESS,
+		super(paths(resourceName));
+	}
+
+	/**
+	 * The JSON path expressions read by default: the realm roles, the roles of the given
+	 * resource, the permissions and the roles.
+	 * @param resourceName the resource (client) name whose roles are resolved
+	 * @return the default JSON paths
+	 */
+	public static List<String> paths(String resourceName) {
+		return List.of(JSONPATH_KEYCLOAK_REALM_ACCESS,
 				JSONPATH_KEYCLOAK_RESOURCE_ACCESS_START + resourceName + JSONPATH_KEYCLOAK_RESOURCE_ACCESS_END,
-				JSONPATH_PERMISSIONS_ROLES, JSONPATH_DEFAULT_ROLES));
+				JSONPATH_PERMISSIONS_ROLES, JSONPATH_DEFAULT_ROLES);
 	}
 
 }

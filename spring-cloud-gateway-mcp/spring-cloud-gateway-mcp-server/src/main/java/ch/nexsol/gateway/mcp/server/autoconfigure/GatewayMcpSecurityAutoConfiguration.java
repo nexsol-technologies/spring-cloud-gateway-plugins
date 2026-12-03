@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import ch.nexsol.gateway.commons.security.ConditionalOnPluginAuthentication;
+import ch.nexsol.gateway.commons.security.PathPatternIndexMatcher;
 import ch.nexsol.gateway.commons.security.PluginSecurityChain;
 import ch.nexsol.gateway.mcp.server.GatewayMcpProperties;
 import ch.nexsol.gateway.mcp.server.oauth2.ProtectedResource;
@@ -54,7 +55,6 @@ import org.springframework.security.core.userdetails.ReactiveUserDetailsService;
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.authorization.AuthorizationContext;
 import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher;
-import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers;
 import org.springframework.util.StringUtils;
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebFilter;
@@ -162,7 +162,7 @@ public class GatewayMcpSecurityAutoConfiguration {
 		// A path matcher over no path does not build, and the server serves none when the
 		// application kept its HTTP transport out: the chain then governs nothing.
 		http.securityMatcher(all.isEmpty() ? (exchange) -> ServerWebExchangeMatcher.MatchResult.notMatch()
-				: ServerWebExchangeMatchers.pathMatchers(all.toArray(String[]::new)));
+				: new PathPatternIndexMatcher(all));
 		GatewayMcpProperties.Security security = properties.getSecurity();
 		http.authorizeExchange((spec) -> {
 			if (!open.isEmpty()) {

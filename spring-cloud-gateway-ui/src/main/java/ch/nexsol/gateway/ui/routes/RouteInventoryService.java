@@ -16,7 +16,6 @@
 
 package ch.nexsol.gateway.ui.routes;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -28,9 +27,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import ch.nexsol.gateway.commons.routes.RouteDefinitionSources;
+import ch.nexsol.gateway.commons.routes.RouteSourceRead;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import org.springframework.beans.factory.ObjectProvider;
@@ -59,13 +58,6 @@ import org.springframework.context.ApplicationListener;
 public class RouteInventoryService implements ApplicationListener<RefreshRoutesEvent> {
 
 	private static final Logger LOG = LoggerFactory.getLogger(RouteInventoryService.class);
-
-	/**
-	 * Time a single source is given to answer. A locator reaching the network (service
-	 * discovery probes, remote documents) must not hold the page: past this delay it is
-	 * dropped from the snapshot, as a source that fails to be read is.
-	 */
-	private static final Duration SOURCE_TIMEOUT = Duration.ofSeconds(5);
 
 	/** Prefix the gateway gives an argument declared positionally, without a name. */
 	private static final String GENERATED_NAME_PREFIX = NameUtils.GENERATED_NAME_PREFIX;
@@ -170,10 +162,9 @@ public class RouteInventoryService implements ApplicationListener<RefreshRoutesE
 	}
 
 	private Mono<List<RouteView>> readSources() {
-		return Flux.fromIterable(sourceLocators())
-			// Sources are read concurrently but emitted in locator order: a slow source
-			// costs its own latency, not that of every source queued before it.
-			.flatMapSequential(this::readSource)
+		return RouteDefinitionSources.readAll(this.locators)
+			.flatMapIterable(
+					(read) -> definitions(read).stream().map((definition) -> toView(definition, read.name())).toList())
 			.collectList()
 			.map(RouteInventoryService::flagDuplicates)
 			.doOnNext(this.lastKnown::set)
@@ -191,9 +182,8 @@ public class RouteInventoryService implements ApplicationListener<RefreshRoutesE
 	 * @return the route definitions of each source
 	 */
 	public Mono<Map<String, List<RouteDefinition>>> definitionsBySource() {
-		return Flux.fromIterable(sourceLocators())
-			.flatMapSequential((locator) -> readDefinitions(locator).collectList()
-				.map((definitions) -> Map.entry(RouteDefinitionSources.name(locator), definitions)))
+		return RouteDefinitionSources.readAll(this.locators)
+			.map((read) -> Map.entry(read.name(), definitions(read)))
 			.collectList()
 			.map(RouteInventoryService::group);
 	}
@@ -204,10 +194,6 @@ public class RouteInventoryService implements ApplicationListener<RefreshRoutesE
 			grouped.computeIfAbsent(source.getKey(), (name) -> new ArrayList<>()).addAll(source.getValue());
 		}
 		return grouped;
-	}
-
-	private List<RouteDefinitionLocator> sourceLocators() {
-		return RouteDefinitionSources.sources(this.locators);
 	}
 
 	/**
@@ -244,16 +230,18 @@ public class RouteInventoryService implements ApplicationListener<RefreshRoutesE
 		return positional ? name + "=" + rendered : name + "(" + rendered + ")";
 	}
 
-	private Flux<RouteView> readSource(RouteDefinitionLocator locator) {
-		String source = RouteDefinitionSources.name(locator);
-		return readDefinitions(locator).map((definition) -> toView(definition, source));
-	}
-
-	private Flux<RouteDefinition> readDefinitions(RouteDefinitionLocator locator) {
-		return RouteDefinitionSources.read(locator, SOURCE_TIMEOUT).onErrorResume((ex) -> {
-			LOG.warn("Route definition source {} could not be read", RouteDefinitionSources.name(locator), ex);
-			return Mono.just(List.of());
-		}).flatMapMany(Flux::fromIterable);
+	/**
+	 * The definitions of a source, none when it could not be read: past
+	 * {@link RouteDefinitionSources#SOURCE_TIMEOUT} or on a failure, a source is dropped
+	 * from the inventory rather than failing it.
+	 * @param read what the source gave
+	 * @return its definitions
+	 */
+	private static List<RouteDefinition> definitions(RouteSourceRead read) {
+		if (read.failed()) {
+			LOG.warn("Route definition source {} could not be read", read.name(), read.failure());
+		}
+		return read.definitions();
 	}
 
 	private static RouteView toView(RouteDefinition definition, String source) {

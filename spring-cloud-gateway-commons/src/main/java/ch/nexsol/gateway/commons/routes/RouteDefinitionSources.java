@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.regex.Pattern;
 
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import org.springframework.beans.factory.ObjectProvider;
@@ -37,6 +38,13 @@ import org.springframework.util.ClassUtils;
  * would repeat every route of the others.
  */
 public final class RouteDefinitionSources {
+
+	/**
+	 * Time a single source is given to answer, its whole read included. A source reaching
+	 * the network &mdash; a registry walk, probes of the services, a remote document
+	 * &mdash; must not hold the read of the others.
+	 */
+	public static final Duration SOURCE_TIMEOUT = Duration.ofSeconds(5);
 
 	private static final List<String> LOCATOR_SUFFIXES = List.of("RouteDefinitionLocator", "RouteDefinitionRepository",
 			"RouteDefinitionSource");
@@ -93,6 +101,34 @@ public final class RouteDefinitionSources {
 	 */
 	public static Mono<List<RouteDefinition>> read(RouteDefinitionLocator locator, Duration timeout) {
 		return locator.getRouteDefinitions().collectList().timeout(timeout);
+	}
+
+	/**
+	 * Reads every source among the locators of the context, see {@link #readAll(List)}.
+	 * @param locators the locators of the context, resolved anew on each subscription
+	 * @return what each source gave, in locator order
+	 */
+	public static Flux<RouteSourceRead> readAll(ObjectProvider<RouteDefinitionLocator> locators) {
+		return Flux.defer(() -> readAll(locators.orderedStream().toList()));
+	}
+
+	/**
+	 * Reads every source among the given locators, the composite left out, each within
+	 * {@link #SOURCE_TIMEOUT}. The sources are read concurrently but emitted in locator
+	 * order, and a source that fails or does not answer in time is emitted as such
+	 * without failing the others: what to make of it is the caller's call.
+	 * @param locators the locators
+	 * @return what each source gave, in locator order
+	 */
+	public static Flux<RouteSourceRead> readAll(List<RouteDefinitionLocator> locators) {
+		return Flux.fromIterable(sources(locators)).flatMapSequential((locator) -> {
+			String name = name(locator);
+			// Deferred, so that a locator throwing instead of signalling its error is
+			// still one failed source rather than a failed read of all of them.
+			return Mono.defer(() -> read(locator, SOURCE_TIMEOUT))
+				.map((definitions) -> new RouteSourceRead(name, definitions, null))
+				.onErrorResume((ex) -> Mono.just(new RouteSourceRead(name, List.of(), ex)));
+		});
 	}
 
 }

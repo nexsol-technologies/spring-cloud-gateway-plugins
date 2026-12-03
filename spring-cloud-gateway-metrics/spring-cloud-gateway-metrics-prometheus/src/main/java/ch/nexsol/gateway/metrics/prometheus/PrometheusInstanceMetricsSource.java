@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import ch.nexsol.gateway.commons.prometheus.PrometheusQueries;
 import ch.nexsol.gateway.metrics.InstanceMetric;
 import ch.nexsol.gateway.metrics.InstanceMetric.InstanceInstrumentation;
 import ch.nexsol.gateway.metrics.InstanceMetric.JvmStats;
@@ -142,8 +143,8 @@ public class PrometheusInstanceMetricsSource implements InstanceMetricsSource {
 		return query(expression()).map(this::toSnapshot).onErrorResume((ex) -> {
 			LOG.warn("Could not read the instance metrics from Prometheus at {}: {}", this.properties.getUrl(),
 					ex.getMessage());
-			return Mono.just(InstanceMetricsSnapshot
-				.empty("every instance, from Prometheus — " + PrometheusRouteMetricsSource.reason(ex)));
+			return Mono.just(
+					InstanceMetricsSnapshot.empty("every instance, from Prometheus — " + PrometheusQueries.reason(ex)));
 		});
 	}
 
@@ -158,14 +159,8 @@ public class PrometheusInstanceMetricsSource implements InstanceMetricsSource {
 	}
 
 	private Mono<List<Sample>> query(String expression) {
-		return this.webClient.get()
-			// The expression is passed as a URI variable rather than inlined: a PromQL
-			// selector is written between braces, which the URI builder would otherwise
-			// read as a template placeholder and fail to expand.
-			.uri((builder) -> builder.path("/api/v1/query").queryParam("query", "{query}").build(expression))
-			.retrieve()
-			.bodyToMono(PrometheusQueryResponse.class)
-			.timeout(this.properties.getTimeout())
+		return PrometheusQueries
+			.run(this.webClient, expression, PrometheusQueryResponse.class, this.properties.getTimeout())
 			.map((response) -> (response.data() != null && response.data().result() != null) ? response.data().result()
 					: List.<Sample>of());
 	}

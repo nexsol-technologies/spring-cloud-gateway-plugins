@@ -18,21 +18,19 @@ package ch.nexsol.gateway.audit.factory;
 
 import ch.nexsol.gateway.audit.AuditEventFactory;
 import ch.nexsol.gateway.audit.AuditEventPublisher;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import reactor.core.publisher.Mono;
+import ch.nexsol.gateway.audit.webfilter.AuditWebFilter;
 
 import org.springframework.cloud.gateway.filter.GatewayFilter;
 import org.springframework.cloud.gateway.filter.factory.AbstractGatewayFilterFactory;
-import org.springframework.web.server.ServerWebExchange;
 
 /**
  * Gateway filter factory that audits the request and response of the route it is applied
  * to. Reference it in a route with the {@code Audit} filter name.
+ * <p>
+ * An exchange audited here is marked, so that the global {@link AuditWebFilter} does not
+ * publish it a second time; a path that filter excludes is still audited here.
  */
 public class AuditGatewayFilterFactory extends AbstractGatewayFilterFactory<AuditGatewayFilterFactory.Config> {
-
-	private static final Logger LOG = LoggerFactory.getLogger(AuditGatewayFilterFactory.class);
 
 	private final AuditEventFactory eventFactory;
 
@@ -51,22 +49,10 @@ public class AuditGatewayFilterFactory extends AbstractGatewayFilterFactory<Audi
 
 	@Override
 	public GatewayFilter apply(Config config) {
-		// The exchange is audited whatever its outcome: an upstream that refused the
-		// connection or timed out is exactly what an audit trail has to keep, so the
-		// event is published before the failure is propagated.
-		return (exchange, chain) -> chain.filter(exchange)
-			.then(audit(exchange, null))
-			.onErrorResume((ex) -> audit(exchange, ex).then(Mono.error(ex)));
-	}
-
-	private Mono<Void> audit(ServerWebExchange exchange, Throwable failure) {
-		return Mono.defer(() -> this.eventFactory.create(exchange, failure))
-			.doOnNext(this.publisher::publish)
-			.onErrorResume((ex) -> {
-				LOG.warn("audit event publication failed", ex);
-				return Mono.empty();
-			})
-			.then();
+		return (exchange, chain) -> {
+			exchange.getAttributes().put(AuditWebFilter.AUDITED_ATTRIBUTE, Boolean.TRUE);
+			return AuditWebFilter.audit(exchange, chain.filter(exchange), this.eventFactory, this.publisher);
+		};
 	}
 
 	/**

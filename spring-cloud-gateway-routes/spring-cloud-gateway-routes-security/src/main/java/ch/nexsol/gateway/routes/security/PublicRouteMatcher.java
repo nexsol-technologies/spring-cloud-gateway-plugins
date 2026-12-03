@@ -18,6 +18,7 @@ package ch.nexsol.gateway.routes.security;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 import reactor.core.publisher.Flux;
@@ -31,9 +32,15 @@ import org.springframework.cloud.gateway.route.Route;
 import org.springframework.cloud.gateway.route.RouteLocator;
 import org.springframework.context.ApplicationEvent;
 import org.springframework.context.event.SmartApplicationListener;
+import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.http.codec.multipart.Part;
+import org.springframework.http.server.reactive.ServerHttpRequest;
+import org.springframework.http.server.reactive.ServerHttpRequestDecorator;
 import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.reactive.HandlerMapping;
 import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.server.ServerWebExchangeDecorator;
 
 /**
  * Security exchange matcher that resolves the gateway route targeted by the current
@@ -56,6 +63,10 @@ import org.springframework.web.server.ServerWebExchange;
  * public", and are left out. That list is only trusted by an instance that is told when
  * the routes change &mdash; a bean, which receives the refresh events of the gateway. An
  * instance nobody tells anything reads the route table on every request.
+ * <p>
+ * Nor does it replay the routes ahead of the public ones for a request no public route
+ * matches: the public routes are tried first, and only when one of them may match are the
+ * routes replayed in order, on the exchange itself, to find the one serving the request.
  */
 public class PublicRouteMatcher implements ServerWebExchangeMatcher, SmartApplicationListener {
 
@@ -102,8 +113,8 @@ public class PublicRouteMatcher implements ServerWebExchangeMatcher, SmartApplic
 	 */
 	@Override
 	public Mono<MatchResult> matches(ServerWebExchange exchange) {
-		return candidateRoutes().concatMap((route) -> matchingRoute(route, exchange))
-			.next()
+		return candidateRoutes().filterWhen((routes) -> mayMatchAPublicRoute(routes, exchange))
+			.flatMap((routes) -> Flux.fromIterable(routes).concatMap((route) -> matchingRoute(route, exchange)).next())
 			.filter(PublicRouteMatcher::isPublic)
 			.filterWhen((route) -> servedLocally(exchange).map((local) -> !local))
 			.flatMap((route) -> MatchResult.match())
@@ -131,20 +142,19 @@ public class PublicRouteMatcher implements ServerWebExchangeMatcher, SmartApplic
 		this.toldOfRouteChanges = true;
 	}
 
-	private Flux<Route> candidateRoutes() {
+	private Mono<List<Route>> candidateRoutes() {
 		if (!this.toldOfRouteChanges) {
-			return this.routeLocator.getRoutes();
+			return this.routeLocator.getRoutes().collectList();
 		}
 		List<Route> known = this.candidates;
 		if (known != null) {
-			return Flux.fromIterable(known);
+			return Mono.just(known);
 		}
 		long version = this.routesVersion.get();
 		return this.routeLocator.getRoutes()
 			.collectList()
 			.map(PublicRouteMatcher::upToLastPublic)
-			.doOnNext((routes) -> remember(version, routes))
-			.flatMapMany(Flux::fromIterable);
+			.doOnNext((routes) -> remember(version, routes));
 	}
 
 	private synchronized void remember(long version, List<Route> routes) {
@@ -162,6 +172,24 @@ public class PublicRouteMatcher implements ServerWebExchangeMatcher, SmartApplic
 			}
 		}
 		return List.copyOf(routes.subList(0, last + 1));
+	}
+
+	private static Mono<Boolean> mayMatchAPublicRoute(List<Route> routes, ServerWebExchange exchange) {
+		if (routes.isEmpty()) {
+			return Mono.just(false);
+		}
+		// Out of the gateway's order, so on a trial exchange: predicates write to the
+		// exchange (Path merges its template variables into those already there), and a
+		// route the gateway never reaches must leave nothing for the one it does. A
+		// predicate that throws, rather than signals an error, fails the ordered walk:
+		// the trial is then inconclusive and the walk has to run.
+		TrialExchange trial = new TrialExchange(exchange);
+		return Flux.fromIterable(routes)
+			.filter(PublicRouteMatcher::isPublic)
+			.concatMap(
+					(route) -> Mono.from(route.getPredicate().apply(trial)).onErrorReturn(false).defaultIfEmpty(false))
+			.any((matched) -> matched || trial.bodyRequested)
+			.onErrorReturn(true);
 	}
 
 	private static Mono<Route> matchingRoute(Route route, ServerWebExchange exchange) {
@@ -201,6 +229,69 @@ public class PublicRouteMatcher implements ServerWebExchangeMatcher, SmartApplic
 			return bool;
 		}
 		return (flag != null) && Boolean.parseBoolean(flag.toString());
+	}
+
+	/**
+	 * The exchange the public routes are tried on: their predicates read the attributes
+	 * of the exchange but write to a copy, and are refused the body of the request.
+	 * <p>
+	 * The body is refused, not read: read here, it would be consumed, and what caches it
+	 * (ReadBody) would cache it in the copy, lost to the gateway. A predicate asking for
+	 * it makes the trial inconclusive, and the routes are then matched on the exchange
+	 * itself.
+	 */
+	private static final class TrialExchange extends ServerWebExchangeDecorator {
+
+		private final Map<String, Object> attributes;
+
+		private final ServerHttpRequest request;
+
+		private volatile boolean bodyRequested;
+
+		TrialExchange(ServerWebExchange exchange) {
+			super(exchange);
+			this.attributes = new ConcurrentHashMap<>(exchange.getAttributes());
+			this.request = new TrialRequest(exchange.getRequest());
+		}
+
+		@Override
+		public ServerHttpRequest getRequest() {
+			return this.request;
+		}
+
+		@Override
+		public Map<String, Object> getAttributes() {
+			return this.attributes;
+		}
+
+		@Override
+		public Mono<MultiValueMap<String, String>> getFormData() {
+			return refuseBody();
+		}
+
+		@Override
+		public Mono<MultiValueMap<String, Part>> getMultipartData() {
+			return refuseBody();
+		}
+
+		private <T> Mono<T> refuseBody() {
+			this.bodyRequested = true;
+			return Mono.error(new IllegalStateException("The body is not read to try a public route"));
+		}
+
+		private final class TrialRequest extends ServerHttpRequestDecorator {
+
+			TrialRequest(ServerHttpRequest request) {
+				super(request);
+			}
+
+			@Override
+			public Flux<DataBuffer> getBody() {
+				return TrialExchange.this.<DataBuffer>refuseBody().flux();
+			}
+
+		}
+
 	}
 
 }

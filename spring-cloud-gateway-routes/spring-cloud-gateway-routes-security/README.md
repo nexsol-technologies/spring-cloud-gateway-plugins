@@ -76,6 +76,13 @@ The matcher is asked for every request, so it replays as little as it can: only 
 to the last public one, and none at all while no route is public. That list is rebuilt each
 time the gateway refreshes its routes.
 
+Within that list, the public routes are tried first, on a copy of the exchange attributes: a
+request none of them matches costs one predicate per public route, whatever the number of
+routes ahead of them. Only when one of them matches are the routes replayed in order, on the
+exchange itself, to find the one serving the request. A public route whose predicate reads the
+request body (`ReadBody`, or the form data) cannot be tried on a copy: a request reaching it is
+replayed in order.
+
 ## Sample
 
 [gateway-secured](../../spring-cloud-gateway-samples/gateway/gateway-secured/README.md) — port

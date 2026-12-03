@@ -23,6 +23,7 @@ import java.text.ParseException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Date;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -31,8 +32,6 @@ import java.util.concurrent.TimeoutException;
 import ch.nexsol.gateway.oauth2.properties.BasicAuthExchangeToAccessTokenProperties;
 import ch.nexsol.gateway.oauth2.properties.BasicAuthExchangeToAccessTokenProperties.Client;
 import ch.nexsol.gateway.oauth2.utils.SecurityUtils;
-import com.nimbusds.jwt.JWT;
-import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.JWTParser;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
@@ -53,6 +52,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ReactiveHttpInputMessage;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AccessTokenResponse;
 import org.springframework.security.oauth2.core.web.reactive.function.OAuth2BodyExtractors;
@@ -222,8 +222,13 @@ public class BasicAuthExchangeToAccessTokenGatewayWebFilter implements WebFilter
 	/*
 	 * The token is handed on once it is stored, as it always was: a request arriving
 	 * right behind this one finds it rather than exchanging the same credentials again.
+	 * Its expiry is recorded first, so that such a request finds that too.
 	 */
-	private Mono<String> putInCache(String cacheKey, String token) {
+	private Mono<String> putInCache(String cacheKey, OAuth2AccessToken accessToken) {
+		String token = accessToken.getTokenValue();
+		Instant claimed = claimedExpirationOf(token);
+		this.expirations.put(cacheKey,
+				new TokenExpiration(token, (claimed != null) ? claimed : accessToken.getExpiresAt()));
 		if (this.tokenCacheInMemory) {
 			writeCache(cacheKey, token);
 			return Mono.just(token);
@@ -245,7 +250,7 @@ public class BasicAuthExchangeToAccessTokenGatewayWebFilter implements WebFilter
 	private BodyExtractor<Mono<OAuth2AccessTokenResponse>, ReactiveHttpInputMessage> bodyExtractor = OAuth2BodyExtractors
 		.oauth2AccessTokenResponse();
 
-	private Mono<String> getToken(BasicValue basicValue) {
+	private Mono<OAuth2AccessToken> getToken(BasicValue basicValue) {
 		return Mono.justOrEmpty(this.properties.resolveClient(basicValue.getClientId()))
 			.doOnNext((client) -> LOG.trace("Call token uri {} ", client.getTokenUri()))
 			.flatMap((client) -> this.webClient.post()
@@ -253,7 +258,7 @@ public class BasicAuthExchangeToAccessTokenGatewayWebFilter implements WebFilter
 				.body(tokenRequest(basicValue, client))
 				.exchangeToMono((response) -> response.body(this.bodyExtractor)
 					.map((tokenResponse) -> populateTokenResponse(tokenResponse)))
-				.map((accessToken) -> accessToken.getAccessToken().getTokenValue())
+				.map(OAuth2AccessTokenResponse::getAccessToken)
 				// Bounded here, inside what the concurrent exchanges share: a cached mono
 				// does not cancel its source when its subscribers leave, so a call that
 				// never ended would keep its entry, and every later request of these
@@ -345,7 +350,13 @@ public class BasicAuthExchangeToAccessTokenGatewayWebFilter implements WebFilter
 			if (wrapper != null && wrapper.get() != null) {
 				String tokenExchangeCache = (String) wrapper.get();
 				LOG.debug("token found in cache for key [{}]", cacheKey);
-				if (isTokenAvailable(cacheKey, tokenExchangeCache)) {
+				Instant expiresAt = expirationOf(cacheKey, tokenExchangeCache);
+				if (expiresAt == null) {
+					// Not evicted: the instance that obtained it may still be using it,
+					// and the token exchanged next replaces it anyway.
+					LOG.debug("token found in cache has an expiry unknown to this instance");
+				}
+				else if (expiresAt.isAfter(Instant.now().plusSeconds(30))) {
 					return tokenExchangeCache;
 				}
 				else {
@@ -361,44 +372,33 @@ public class BasicAuthExchangeToAccessTokenGatewayWebFilter implements WebFilter
 		return null;
 	}
 
-	private boolean isTokenAvailable(String cacheKey, String token) {
+	private Instant expirationOf(String cacheKey, String token) {
 		// Decoding a token to read its expiry on every request is what this avoids: it is
 		// read once per token, and kept under the key the token is cached under, which
 		// only exists for credentials the authorization server accepted.
 		TokenExpiration known = this.expirations.get(cacheKey);
 		if (known == null || !known.token().equals(token)) {
-			known = new TokenExpiration(token, expirationOf(token));
+			// Obtained by another instance sharing the cache: the expiry its token
+			// response announced is known there only, and the token itself is all that
+			// is left to read.
+			known = new TokenExpiration(token, claimedExpirationOf(token));
 			this.expirations.put(cacheKey, known);
 		}
-		if (known.expiresAt() == null) {
-			return false;
-		}
-		Instant now = Instant.now().plusSeconds(30);
-		LOG.debug("token Expiration Time {} / now {} ", known.expiresAt(), now);
-		return known.expiresAt().isAfter(now);
+		return known.expiresAt();
 	}
 
-	private Instant expirationOf(String token) {
-		JWT jwt = parse(token);
+	/**
+	 * Reads the expiry a token states about itself.
+	 * @param token the access token
+	 * @return its {@code exp} claim, or {@code null} when it is not a JWT or carries none
+	 */
+	private static Instant claimedExpirationOf(String token) {
 		try {
-			JWTClaimsSet claims = jwt.getJWTClaimsSet();
-			return (claims.getExpirationTime() != null) ? claims.getExpirationTime().toInstant() : null;
+			Date expiration = JWTParser.parse(token).getJWTClaimsSet().getExpirationTime();
+			return (expiration != null) ? expiration.toInstant() : null;
 		}
 		catch (ParseException ex) {
-			LOG.error("claims parsing error", ex);
-			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-					"Not Authorized to access to this internal resource due to an internal error");
-		}
-	}
-
-	private JWT parse(String token) {
-		try {
-			return JWTParser.parse(token);
-		}
-		catch (ParseException ex) {
-			LOG.error("error when parsing token", ex);
-			throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-					"Not Authorized to access to this internal resource due to an internal error");
+			return null;
 		}
 	}
 

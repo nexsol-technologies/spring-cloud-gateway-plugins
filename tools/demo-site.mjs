@@ -182,7 +182,7 @@ const VIEWS = [
 		icon: 'icon-shield', group: 'Security', reads: 'GET /ui/passive-scan/findings and /summary',
 		edit: severityCards },
 	{ page: 'route-scores.html', template: 'passive-scan-routes.html', slot: 'psr', label: 'Route scores',
-		icon: 'icon-award', group: 'Security', reads: 'GET /ui/passive-scan/routes/data' },
+		icon: 'icon-award', group: 'Security', reads: 'GET /ui/passive-scan/routes/data, /findings and /summary' },
 	...insightsViews()
 ];
 

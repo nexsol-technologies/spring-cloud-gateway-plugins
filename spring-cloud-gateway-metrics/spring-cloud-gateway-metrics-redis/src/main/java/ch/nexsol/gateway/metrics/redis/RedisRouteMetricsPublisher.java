@@ -17,14 +17,12 @@
 package ch.nexsol.gateway.metrics.redis;
 
 import ch.nexsol.gateway.commons.InstanceIdentity;
-import ch.nexsol.gateway.commons.redis.InstanceIndex;
+import ch.nexsol.gateway.commons.redis.InstancePublisher;
 import ch.nexsol.gateway.metrics.LocalRouteMetricsSource;
 import ch.nexsol.gateway.metrics.RouteMetricsAggregator;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import reactor.core.Disposable;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import org.springframework.context.SmartLifecycle;
@@ -42,19 +40,7 @@ public class RedisRouteMetricsPublisher implements SmartLifecycle {
 
 	private static final Logger LOG = LoggerFactory.getLogger(RedisRouteMetricsPublisher.class);
 
-	private final ReactiveStringRedisTemplate redisTemplate;
-
-	private final LocalRouteMetricsSource localSource;
-
-	private final RedisMetricsProperties properties;
-
-	private final ObjectMapper objectMapper;
-
-	private final String key;
-
-	private final InstanceIndex index;
-
-	private volatile Disposable subscription;
+	private final InstancePublisher publisher;
 
 	/**
 	 * Creates the publisher.
@@ -66,41 +52,25 @@ public class RedisRouteMetricsPublisher implements SmartLifecycle {
 	 */
 	public RedisRouteMetricsPublisher(ReactiveStringRedisTemplate redisTemplate, LocalRouteMetricsSource localSource,
 			RedisMetricsProperties properties, ObjectMapper objectMapper, InstanceIdentity identity) {
-		this.redisTemplate = redisTemplate;
-		this.localSource = localSource;
-		this.properties = properties;
-		this.objectMapper = objectMapper;
-		this.key = properties.getKeyPrefix() + identity.id();
-		this.index = new InstanceIndex(redisTemplate, properties.getKeyPrefix(), properties.getTimeToLive());
+		this.publisher = new InstancePublisher(redisTemplate, properties.getKeyPrefix(), identity.id(),
+				properties.getPublishInterval(), properties.getTimeToLive(),
+				() -> objectMapper.writeValueAsString(RouteMetricsAggregator.merge(localSource.read())),
+				"route metrics", LOG);
 	}
 
 	@Override
 	public void start() {
-		// A tick that finds the previous publication still pending is dropped. An
-		// interval
-		// fails with an overflow error on a tick nobody asked for, which ends the flux
-		// for
-		// good: a Redis that stops answering for a while would stop the publication until
-		// the gateway is restarted. The prefetch of one holds a single tick back while a
-		// publication is pending, rather than a queue of them replayed in a burst.
-		this.subscription = Flux.interval(this.properties.getPublishInterval())
-			.onBackpressureDrop()
-			.concatMap((tick) -> publish(), 1)
-			.subscribe();
+		this.publisher.start();
 	}
 
 	@Override
 	public void stop() {
-		Disposable current = this.subscription;
-		if (current != null) {
-			current.dispose();
-		}
+		this.publisher.stop();
 	}
 
 	@Override
 	public boolean isRunning() {
-		Disposable current = this.subscription;
-		return current != null && !current.isDisposed();
+		return this.publisher.isRunning();
 	}
 
 	/**
@@ -111,24 +81,14 @@ public class RedisRouteMetricsPublisher implements SmartLifecycle {
 	 * @return a mono completing once the key is written
 	 */
 	public Mono<Void> publish() {
-		return Mono
-			.fromCallable(
-					() -> this.objectMapper.writeValueAsString(RouteMetricsAggregator.merge(this.localSource.read())))
-			.flatMap((payload) -> this.redisTemplate.opsForValue()
-				.set(this.key, payload, this.properties.getTimeToLive()))
-			.then(Mono.defer(() -> this.index.register(this.key)))
-			.onErrorResume((ex) -> {
-				LOG.warn("Could not publish the route metrics of this instance to Redis: {}", ex.getMessage());
-				return Mono.empty();
-			})
-			.then();
+		return this.publisher.publish();
 	}
 
 	/**
 	 * @return the key this instance publishes under
 	 */
 	public String key() {
-		return this.key;
+		return this.publisher.key();
 	}
 
 }

@@ -46,8 +46,13 @@ spring.cloud.gateway.server.webflux:
 | `...mcp.hub.write-enabled` | `false` | Registers the operations that change state (`POST`, `PUT`, `PATCH`, `DELETE`) as tools as well |
 | `...mcp.hub.confirm-writes` | `true` | Those tools take a `confirm` argument; called without `confirm: true` they describe the request and send nothing |
 | `...mcp.hub.timeout` | `10s` | Bounds one tool call, and the read of one contract when the catalog refreshes |
-| `...mcp.hub.max-response-size` | `256KB` | Largest response handed back to the client; a larger one is an error result |
+| `...mcp.hub.max-response-size` | `256KB` | Largest response body of a tool call handed back to the client; a larger one is an error result naming this property. Contracts are held to `...hub-openapi.max-document-size` instead |
 | `...mcp.hub.concurrency` | `4` | Contracts read at the same time when the catalog refreshes |
+
+> **`max-response-size` is enforced as set.** Earlier versions accepted a tool answer up to the
+> larger of `max-response-size` and `...hub-openapi.max-document-size` (`2MB` by default). A
+> tool whose answers lie between `256KB` and that size now returns an error result: raise
+> `max-response-size` to the largest answer an agent should receive.
 
 The bridge works over whichever server Spring AI runs — stateless by default, streamable or
 SSE when `spring.ai.mcp.server.protocol` says so — and forwards the caller's Bearer token
