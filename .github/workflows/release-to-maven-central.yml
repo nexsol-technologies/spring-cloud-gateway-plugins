@@ -27,7 +27,18 @@ jobs:
             df -h
 
       - uses: actions/checkout@v7
-      
+
+      # A re-run stays on the commit its run was created on, whatever was pushed since:
+      # re-running an old run would publish a state of the branch that is no longer its
+      # tip, under a version that cannot be published twice.
+      - name: Refuse a run that is not on the tip of its branch
+        run: |
+          tip=$(git ls-remote origin "refs/heads/${GITHUB_REF_NAME}" | cut -f1)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::error::This run is on ${GITHUB_SHA}, and the tip of ${GITHUB_REF_NAME} is ${tip:-not a branch}. Start a new run rather than re-running this one."
+            exit 1
+          fi
+
       - id: install-secret-key
         name: Install gpg secret key
         run: |
@@ -108,6 +119,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ github.event.inputs.releaseversion }}
+          # The commit that was built and published. Left out, the tag is created on
+          # the tip of the default branch, which may have moved since the run started.
+          target_commitish: ${{ github.sha }}
           name: ${{ github.event.inputs.releaseversion }}
           body: |
             Grab the new version from Maven central https://repo1.maven.org/maven2/ch/nexsol-tech/gateway/
@@ -124,8 +138,11 @@ jobs:
     steps:
       # Push via a write-enabled deploy key so the commit bypasses the branch
       # ruleset on 'main' (deploy keys are on the ruleset bypass list).
+      # The branch by name, which is its tip: the default is the commit the run was
+      # created on, and a commit made over it is refused once the branch has moved.
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.ref_name }}
           ssh-key: ${{ secrets.COMMIT_SSH_KEY }}
 
       - name: Set new SNAPSHOT version
