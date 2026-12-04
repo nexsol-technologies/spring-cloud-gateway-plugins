@@ -22,6 +22,7 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -31,9 +32,12 @@ import java.util.regex.Pattern;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import io.modelcontextprotocol.spec.McpSchema.ToolAnnotations;
 import io.swagger.v3.core.util.Json;
+import io.swagger.v3.core.util.Json31;
+import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.PathItem;
+import io.swagger.v3.oas.models.SpecVersion;
 import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.parameters.Parameter;
@@ -76,7 +80,7 @@ public final class OperationTools {
 	/**
 	 * The tools of a contract.
 	 * @param service the service the contract documents, which prefixes every tool name
-	 * @param contract the contract, references resolved
+	 * @param contract the contract, the references to its own components resolved or not
 	 * @param base the URL the operations are served under through the gateway
 	 * @param writeEnabled whether the operations that change state become tools too
 	 * @param confirmWrites whether those take a {@code confirm} argument the call must
@@ -90,21 +94,23 @@ public final class OperationTools {
 			return tools;
 		}
 		Set<String> names = new HashSet<>();
+		Components components = (contract.getComponents() != null) ? contract.getComponents() : new Components();
 		contract.getPaths().forEach((path, item) -> item.readOperationsMap().forEach((method, operation) -> {
 			if (writeEnabled || isReadOnly(method)) {
-				tools.add(tool(service, method, path, operation, base, names, confirmWrites));
+				tools.add(tool(service, method, path, operation, base, names, confirmWrites, components));
 			}
 		}));
 		return tools;
 	}
 
 	private static ApiTool tool(String service, PathItem.HttpMethod method, String path, Operation operation, URI base,
-			Set<String> taken, boolean confirmWrites) {
+			Set<String> taken, boolean confirmWrites, Components components) {
 		Map<String, Object> properties = new LinkedHashMap<>();
 		List<String> required = new ArrayList<>();
 		Map<String, ApiOperation.Location> locations = new LinkedHashMap<>();
-		for (Parameter parameter : (operation.getParameters() != null) ? operation.getParameters()
+		for (Parameter declared : (operation.getParameters() != null) ? operation.getParameters()
 				: List.<Parameter>of()) {
+			Parameter parameter = referenced(declared.get$ref(), "parameters", components.getParameters(), declared);
 			ApiOperation.Location location = location(parameter.getIn());
 			if (location == null || !StringUtils.hasText(parameter.getName())) {
 				continue;
@@ -116,17 +122,22 @@ public final class OperationTools {
 				continue;
 			}
 			locations.put(parameter.getName(), location);
-			properties.put(parameter.getName(), schema(parameter.getSchema(), parameter.getDescription(), 0));
+			properties.put(parameter.getName(),
+					schema(parameter.getSchema(), parameter.getDescription(), 0, components, new HashSet<>()));
 			if (Boolean.TRUE.equals(parameter.getRequired()) || location == ApiOperation.Location.PATH) {
 				required.add(parameter.getName());
 			}
 		}
 		String bodyArgument = null;
-		Schema<?> bodySchema = jsonBody(operation.getRequestBody());
+		RequestBody body = operation.getRequestBody();
+		if (body != null) {
+			body = referenced(body.get$ref(), "requestBodies", components.getRequestBodies(), body);
+		}
+		Schema<?> bodySchema = jsonBody(body);
 		if (bodySchema != null) {
 			bodyArgument = locations.containsKey(BODY) ? "request_" + BODY : BODY;
-			properties.put(bodyArgument, schema(bodySchema, operation.getRequestBody().getDescription(), 0));
-			if (Boolean.TRUE.equals(operation.getRequestBody().getRequired())) {
+			properties.put(bodyArgument, schema(bodySchema, body.getDescription(), 0, components, new HashSet<>()));
+			if (Boolean.TRUE.equals(body.getRequired())) {
 				required.add(bodyArgument);
 			}
 		}
@@ -234,14 +245,34 @@ public final class OperationTools {
 	}
 
 	/**
+	 * What a reference to a component of the contract points at.
+	 * @param reference the reference, {@code null} when what holds it is the thing itself
+	 * @param section the section of the components the reference is expected in
+	 * @param components that section, {@code null} when the contract has none
+	 * @param otherwise what to return when there is no reference to follow
+	 * @param <T> the type of the component
+	 * @return the component, or {@code otherwise}
+	 */
+	private static <T> T referenced(String reference, String section, Map<String, T> components, T otherwise) {
+		String prefix = "#/components/" + section + "/";
+		if (reference == null || components == null || !reference.startsWith(prefix)) {
+			return otherwise;
+		}
+		return components.getOrDefault(reference.substring(prefix.length()), otherwise);
+	}
+
+	/**
 	 * The JSON Schema of a contract schema, reduced to what a client needs.
 	 * @param schema the contract schema, {@code null} for an untyped value
 	 * @param description a description to carry when the schema has none
 	 * @param depth how deep in the schema tree this is
+	 * @param components the components of the contract, which its references point at
+	 * @param following the references being followed above this schema
 	 * @return the JSON Schema
 	 */
-	@SuppressWarnings("unchecked")
-	static Map<String, Object> schema(Schema<?> schema, String description, int depth) {
+	@SuppressWarnings({ "unchecked", "rawtypes" })
+	static Map<String, Object> schema(Schema<?> schema, String description, int depth, Components components,
+			Set<String> following) {
 		Map<String, Object> result = new LinkedHashMap<>();
 		if (schema == null || depth > MAX_DEPTH) {
 			if (StringUtils.hasText(description)) {
@@ -249,7 +280,41 @@ public final class OperationTools {
 			}
 			return result;
 		}
-		Map<String, Object> raw = Json.mapper().convertValue(schema, Map.class);
+		if (schema.get$ref() != null) {
+			Schema<?> target = referenced(schema.get$ref(), "schemas", components.getSchemas(), null);
+			// A type that holds itself is written once. Followed again, it would be
+			// written at every depth, each of its own references multiplying the next.
+			if (target != null && following.add(schema.get$ref())) {
+				result = schema(target, null, depth, components, following);
+				following.remove(schema.get$ref());
+			}
+			// OpenAPI 3.1 lets a reference carry a description of its own.
+			if (StringUtils.hasText(schema.getDescription())) {
+				result.put("description", schema.getDescription());
+			}
+			else if (!result.containsKey("description") && StringUtils.hasText(description)) {
+				result.put("description", description);
+			}
+			return result;
+		}
+		Map<String, Object> properties = new LinkedHashMap<>();
+		Set<String> required = new LinkedHashSet<>();
+		if (schema.getAllOf() != null) {
+			for (Schema part : schema.getAllOf()) {
+				Map<String, Object> inherited = schema(part, null, depth, components, following);
+				if (inherited.remove("properties") instanceof Map<?, ?> theirs) {
+					properties.putAll((Map<String, Object>) theirs);
+				}
+				if (inherited.remove("required") instanceof List<?> theirs) {
+					required.addAll((List<String>) theirs);
+				}
+				result.putAll(inherited);
+			}
+		}
+		// The 3.0 mapper leaves out what OpenAPI 3.1 added, the type of a 3.1 schema
+		// among it.
+		Map<String, Object> raw = ((schema.getSpecVersion() == SpecVersion.V31) ? Json31.mapper() : Json.mapper())
+			.convertValue(schema, Map.class);
 		for (String keyword : KEPT) {
 			if (raw.get(keyword) != null) {
 				result.put(keyword, plain(raw.get(keyword)));
@@ -258,21 +323,24 @@ public final class OperationTools {
 		if (!result.containsKey("description") && StringUtils.hasText(description)) {
 			result.put("description", description);
 		}
-		if (raw.get("types") instanceof List<?> types && !types.isEmpty()) {
-			result.put("type", (types.size() == 1) ? types.get(0) : types);
-		}
 		if (Boolean.TRUE.equals(raw.get("nullable")) && result.get("type") instanceof String type) {
 			result.put("type", List.of(type, "null"));
 		}
 		if (schema.getItems() != null) {
-			result.put("items", schema(schema.getItems(), null, depth + 1));
+			result.put("items", schema(schema.getItems(), null, depth + 1, components, following));
 		}
 		if (schema.getProperties() != null) {
-			Map<String, Object> properties = new LinkedHashMap<>();
-			schema.getProperties().forEach((name, property) -> properties.put(name, schema(property, null, depth + 1)));
+			schema.getProperties()
+				.forEach((name, property) -> properties.put(name,
+						schema(property, null, depth + 1, components, following)));
+			if (schema.getRequired() != null) {
+				required.addAll(schema.getRequired());
+			}
+		}
+		if (schema.getProperties() != null || !properties.isEmpty()) {
 			result.put("properties", properties);
-			if (schema.getRequired() != null && !schema.getRequired().isEmpty()) {
-				result.put("required", List.copyOf(schema.getRequired()));
+			if (!required.isEmpty()) {
+				result.put("required", List.copyOf(required));
 			}
 		}
 		return result;

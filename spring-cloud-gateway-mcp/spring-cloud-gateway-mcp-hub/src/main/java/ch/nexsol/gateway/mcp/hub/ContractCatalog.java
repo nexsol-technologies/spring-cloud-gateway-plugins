@@ -172,8 +172,10 @@ public class ContractCatalog implements ApiToolSource {
 
 	private static OpenAPI parse(DocumentedService service, String contents) {
 		ParseOptions options = new ParseOptions();
+		// Not setResolveFully: on an OpenAPI 3.1 contract the parser inlines a type that
+		// holds itself into a model that loops, and fails copying it. The references to
+		// the components are followed where the tools are built, which bounds them.
 		options.setResolve(true);
-		options.setResolveFully(true);
 		SwaggerParseResult result = new OpenAPIV3Parser().readContents(contents, null, options);
 		if (result == null || result.getOpenAPI() == null) {
 			throw new IllegalStateException("not an OpenAPI document: "

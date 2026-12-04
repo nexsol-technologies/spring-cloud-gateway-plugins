@@ -1,0 +1,66 @@
+openapi: 3.1.0
+info:
+  title: Types
+  version: 1.0.0
+paths:
+  /fields:
+    put:
+      operationId: replaceField
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Field'
+      responses:
+        '200':
+          description: Replaced
+  /types:
+    get:
+      operationId: listTypes
+      responses:
+        '200':
+          description: The types, by name
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  $ref: '#/components/schemas/DataType'
+                  description: A type
+    post:
+      operationId: createType
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DataType'
+      responses:
+        '201':
+          description: Created
+components:
+  schemas:
+    DataType:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/Field'
+        valueType:
+          $ref: '#/components/schemas/DataType'
+    Field:
+      type: object
+      properties:
+        objectProps:
+          type: object
+          additionalProperties: {}
+        type:
+          $ref: '#/components/schemas/DataType'
+          description: The type of the field
+        name:
+          type: string

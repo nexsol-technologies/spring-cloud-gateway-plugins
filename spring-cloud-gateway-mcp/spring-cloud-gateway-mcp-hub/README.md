@@ -74,7 +74,7 @@ read; one that only implements `load()` is taken to have read everything.
 | --- | --- |
 | Name | `<service>__<operationId>` in snake case — `service-a__get_book_by_id`; without an `operationId`, the method and the path |
 | Title, description | The `summary` and `description` of the operation, then `[GET /books/{id} of service-a]` |
-| Arguments | One per parameter, named as in the contract, wherever it goes (path, query, header, cookie) — except the `Accept`, `Content-Type` and `Authorization` headers, which a contract has no say over; the request body as `body`. The JSON Schema is rebuilt from the contract with the keywords a client needs to build a call |
+| Arguments | One per parameter, named as in the contract, wherever it goes (path, query, header, cookie) — except the `Accept`, `Content-Type` and `Authorization` headers, which a contract has no say over; the request body as `body`. The JSON Schema is rebuilt from the contract with the keywords a client needs to build a call; a type that holds itself is written once, and left untyped where it comes up again inside itself |
 | Hints | `readOnlyHint` for `GET`/`HEAD`, `destructiveHint` for `DELETE`, `idempotentHint` for `GET`, `PUT` and `DELETE` |
 | Result | The body of the response; `HTTP <status>` and the body, as an error result, from `400` up |
 | Confirmation | With `confirm-writes` on, an operation that changes state called without `confirm: true` answers what it would send and sends nothing — a confirmation step, not an access control |
