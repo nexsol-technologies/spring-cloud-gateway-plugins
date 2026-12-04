@@ -608,6 +608,10 @@ rewrites each contract's `servers` section to the gateway, Scalar's request clie
 gateway and not the service directly. When nothing has been aggregated, the contract of the
 gateway itself is shown. A custom `springdoc.api-docs.path` is honoured.
 
+With **Auto** on, the list is read again every 15 seconds, and a change in it leaves the page
+as it is: the count reads *list changed* and **Refresh** is highlighted. Clicking it applies
+the new list, which takes Scalar back to the first contract, the request client included.
+
 **Vendor extensions.** Scalar renders the ones it knows about (`x-internal`, `x-displayName`,
 `x-badges`, `x-codeSamples`, `x-tagGroups`, the `x-enum*` family, `x-example`, `x-scalar-*`)
 and drops the others — so what a service documents of its own would not be displayed. Declare

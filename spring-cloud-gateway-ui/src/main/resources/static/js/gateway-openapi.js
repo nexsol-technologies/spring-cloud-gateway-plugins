@@ -3,10 +3,11 @@
  *
  * The list of contracts is the one SpringDoc exposes on its swagger-config endpoint, which
  * the OpenAPI hub keeps in sync with the discovered services. That list changes while the
- * page is open — a service registers, another one goes away — so it is polled, and Scalar
- * is only re-configured when the list actually changed: an unchanged poll leaves the page
- * exactly as the reader left it. When the hub aggregated nothing, the contract of the
- * gateway itself is shown, so the view is never empty for no reason.
+ * page is open — a service registers, another one goes away — so it is polled. A poll never
+ * re-configures Scalar: that takes the reader back to the first contract, the request client
+ * included, whatever they were doing. A changed list is only announced, on the Refresh
+ * button, and applied when the reader clicks it. When the hub aggregated nothing,
+ * the contract of the gateway itself is shown, so the view is never empty for no reason.
  *
  * Scalar is handed the addresses of the contracts, so it fetches and parses only the one
  * on screen, whichever format it is served in.
@@ -31,6 +32,7 @@
 
 	var instance = null;
 	var signature = null;
+	var shown = '';
 
 	var tryIt = mount.dataset.tryIt !== 'false';
 
@@ -167,7 +169,13 @@
 		}
 	}
 
-	function apply(descriptors) {
+	/**
+	 * Draws the list, or only announces it.
+	 *
+	 * @param {Array} descriptors the contracts read
+	 * @param {boolean} asked whether the reader asked for it, rather than a poll
+	 */
+	function apply(descriptors, asked) {
 		if (!descriptors.length) {
 			if (!instance) {
 				fail();
@@ -178,17 +186,32 @@
 		// must neither re-render the page nor re-download every document.
 		var next = JSON.stringify(descriptors);
 		if (next === signature) {
+			announce(false);
 			return;
 		}
 		if (!window.Scalar || !window.Scalar.createApiReference) {
 			fail();
 			return;
 		}
-		signature = next;
-		if (count) {
-			count.textContent = descriptors.length + (descriptors.length > 1 ? ' contracts' : ' contract');
+		if (instance && !asked) {
+			announce(true);
+			return;
 		}
+		signature = next;
+		shown = descriptors.length + (descriptors.length > 1 ? ' contracts' : ' contract');
+		announce(false);
 		render(descriptors);
+	}
+
+	function announce(changed) {
+		if (count) {
+			count.textContent = shown + (changed ? ' · list changed' : '');
+		}
+		if (refresh) {
+			refresh.classList.toggle('btn-primary', changed);
+			refresh.classList.toggle('btn-outline-primary', !changed);
+			refresh.title = changed ? 'The list of contracts changed: refresh to apply it' : '';
+		}
 	}
 
 	function render(sources) {
@@ -208,10 +231,15 @@
 		return documentUrl ? [{ title: 'Gateway', url: documentUrl }] : [];
 	}
 
-	function load() {
+	/**
+	 * Reads the list of contracts.
+	 *
+	 * @param {boolean} asked whether the reader asked for it, rather than a poll
+	 */
+	function load(asked) {
 		var configUrl = mount.dataset.configUrl;
 		if (!configUrl) {
-			apply(fallbackSources());
+			apply(fallbackSources(), asked);
 			return;
 		}
 		fetch(configUrl, { headers: { Accept: 'application/json' }, cache: 'no-store' })
@@ -231,7 +259,7 @@
 					.map(function (entry) {
 						return { title: entry.name || entry.url, url: entry.url };
 					});
-				apply(sources.length ? sources : fallbackSources());
+				apply(sources.length ? sources : fallbackSources(), asked);
 			})
 			.catch(unread);
 	}
@@ -251,7 +279,9 @@
 	var live = window.gatewayUi.poller(load, POLL_MS);
 
 	if (refresh) {
-		refresh.addEventListener('click', load);
+		refresh.addEventListener('click', function () {
+			load(true);
+		});
 	}
 	if (auto) {
 		auto.addEventListener('change', function () {
