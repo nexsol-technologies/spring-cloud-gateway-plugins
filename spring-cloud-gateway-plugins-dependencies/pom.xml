@@ -186,7 +186,7 @@
                             <pomElements>
                                 <properties>remove</properties>
                                 <distributionManagement>remove</distributionManagement>
-                                <dependencyManagement>keep</dependencyManagement>
+                                <dependencyManagement>extended_interpolate</dependencyManagement>
                                 <repositories>remove</repositories>
                                 <issueManagement>remove</issueManagement>
                             </pomElements>
