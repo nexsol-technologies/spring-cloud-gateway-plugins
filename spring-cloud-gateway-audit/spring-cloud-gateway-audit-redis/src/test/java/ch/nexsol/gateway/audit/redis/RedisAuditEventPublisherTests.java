@@ -21,7 +21,6 @@ import java.util.Map;
 
 import ch.nexsol.gateway.audit.AuditEvent;
 import ch.nexsol.gateway.audit.AuditEventSerializer;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import reactor.core.publisher.Mono;
@@ -42,7 +41,7 @@ class RedisAuditEventPublisherTests {
 		ReactiveStringRedisTemplate template = mock(ReactiveStringRedisTemplate.class);
 		given(template.convertAndSend(anyString(), anyString())).willReturn(Mono.just(1L));
 		RedisAuditEventPublisher publisher = new RedisAuditEventPublisher(template, "gateway-audit",
-				new AuditEventSerializer(new ObjectMapper()));
+				new AuditEventSerializer());
 
 		publisher.publish(new AuditEvent(Instant.now(), Map.of("request.path", "/book")));
 

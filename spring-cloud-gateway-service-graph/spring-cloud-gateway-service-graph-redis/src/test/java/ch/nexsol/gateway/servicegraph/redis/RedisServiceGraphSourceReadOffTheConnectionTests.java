@@ -25,9 +25,6 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import ch.nexsol.gateway.servicegraph.GraphEdge;
 import ch.nexsol.gateway.servicegraph.ServiceGraphSnapshot;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,6 +33,9 @@ import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 import reactor.test.StepVerifier;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.data.domain.Range;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
@@ -84,8 +84,10 @@ class RedisServiceGraphSourceReadOffTheConnectionTests {
 
 	@Test
 	void parsesTheEdgesOffTheThreadTheReplyArrivedOn() throws Exception {
-		Map<String, String> byKey = Map.of("gateway:service-graph:pod-a", new ObjectMapper()
-			.writeValueAsString(List.of(new GraphEdge("web", "orders", "orders-route", 3, 0, 1))));
+		Map<String, String> byKey = Map.of("gateway:service-graph:pod-a",
+				JsonMapper.builder()
+					.build()
+					.writeValueAsString(List.of(new GraphEdge("web", "orders", "orders-route", 3, 0, 1))));
 		when(this.zSetOperations.rangeByScore(anyString(), any(Range.class)))
 			.thenReturn(Flux.fromIterable(byKey.keySet()));
 		// Lettuce delivers a reply on its connection's event loop.
@@ -123,12 +125,12 @@ class RedisServiceGraphSourceReadOffTheConnectionTests {
 	 * Records the thread every payload was parsed on.
 	 */
 	@SuppressWarnings("serial")
-	private static final class ThreadRecordingObjectMapper extends ObjectMapper {
+	private static final class ThreadRecordingObjectMapper extends JsonMapper {
 
 		private final Set<String> threads = ConcurrentHashMap.newKeySet();
 
 		@Override
-		public <T> T readValue(String content, TypeReference<T> valueTypeRef) throws JsonProcessingException {
+		public <T> T readValue(String content, TypeReference<T> valueTypeRef) throws JacksonException {
 			this.threads.add(Thread.currentThread().getName());
 			return super.readValue(content, valueTypeRef);
 		}

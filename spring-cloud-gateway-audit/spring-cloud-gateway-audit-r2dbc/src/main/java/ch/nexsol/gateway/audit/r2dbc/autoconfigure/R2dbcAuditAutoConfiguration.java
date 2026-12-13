@@ -21,7 +21,6 @@ import ch.nexsol.gateway.audit.AuditEventSerializer;
 import ch.nexsol.gateway.audit.autoconfigure.AuditAutoConfiguration;
 import ch.nexsol.gateway.audit.r2dbc.R2dbcAuditEventPublisher;
 import ch.nexsol.gateway.audit.r2dbc.R2dbcAuditProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -58,15 +57,13 @@ public class R2dbcAuditAutoConfiguration {
 	 * Registers the R2DBC audit publisher.
 	 * @param databaseClient the R2DBC database client
 	 * @param properties the R2DBC audit properties
-	 * @param objectMapper the object mapper used to render the attributes
 	 * @return the R2DBC audit publisher bean
 	 */
 	@Bean
 	@ConditionalOnMissingBean(AuditEventPublisher.class)
 	@ConditionalOnSingleCandidate(DatabaseClient.class)
-	AuditEventPublisher r2dbcAuditEventPublisher(DatabaseClient databaseClient, R2dbcAuditProperties properties,
-			ObjectMapper objectMapper) {
-		return new R2dbcAuditEventPublisher(databaseClient, new AuditEventSerializer(objectMapper), properties);
+	AuditEventPublisher r2dbcAuditEventPublisher(DatabaseClient databaseClient, R2dbcAuditProperties properties) {
+		return new R2dbcAuditEventPublisher(databaseClient, new AuditEventSerializer(), properties);
 	}
 
 }

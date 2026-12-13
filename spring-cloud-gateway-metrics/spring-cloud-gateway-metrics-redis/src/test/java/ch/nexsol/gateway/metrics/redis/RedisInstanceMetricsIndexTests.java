@@ -25,9 +25,9 @@ import ch.nexsol.gateway.metrics.InstanceMetric.JvmStats;
 import ch.nexsol.gateway.metrics.InstanceMetric.NettyStats;
 import ch.nexsol.gateway.metrics.InstanceMetric.SystemStats;
 import ch.nexsol.gateway.metrics.LocalInstanceMetricsSource;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -44,14 +44,14 @@ class RedisInstanceMetricsIndexTests {
 
 	private static final String INDEX = PREFIX + "@index";
 
-	private final ObjectMapper objectMapper = new ObjectMapper();
+	private final JsonMapper objectMapper = JsonMapper.builder().build();
 
 	private final FakeRedis redis = new FakeRedis();
 
 	private final RedisMetricsProperties properties = new RedisMetricsProperties();
 
 	@Test
-	void readsTheInstancesThroughTheirIndexWithoutWalkingTheKeyspace() throws JsonProcessingException {
+	void readsTheInstancesThroughTheirIndexWithoutWalkingTheKeyspace() throws JacksonException {
 		this.redis.strings.put(PREFIX + "pod-a", this.objectMapper.writeValueAsString(metric("pod-a")));
 		this.redis.strings.put(PREFIX + "pod-b", this.objectMapper.writeValueAsString(metric("pod-b")));
 		this.redis.registered(INDEX, PREFIX + "pod-a", System.currentTimeMillis());
@@ -62,7 +62,7 @@ class RedisInstanceMetricsIndexTests {
 	}
 
 	@Test
-	void doesNotSeeAnInstanceThatDoesNotRegister() throws JsonProcessingException {
+	void doesNotSeeAnInstanceThatDoesNotRegister() throws JacksonException {
 		this.redis.strings.put(PREFIX + "pod-unregistered",
 				this.objectMapper.writeValueAsString(metric("pod-unregistered")));
 

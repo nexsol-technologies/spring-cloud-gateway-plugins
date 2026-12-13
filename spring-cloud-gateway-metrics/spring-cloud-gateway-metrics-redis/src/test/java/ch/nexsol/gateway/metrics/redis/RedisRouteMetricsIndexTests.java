@@ -19,8 +19,8 @@ package ch.nexsol.gateway.metrics.redis;
 import ch.nexsol.gateway.commons.InstanceIdentity;
 import ch.nexsol.gateway.metrics.LocalRouteMetricsSource;
 import ch.nexsol.gateway.metrics.MetricsProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -160,7 +160,8 @@ class RedisRouteMetricsIndexTests {
 	private String coverage() {
 		// One source for the whole test, as a gateway has.
 		if (this.source == null) {
-			this.source = new RedisRouteMetricsSource(this.redis.template, this.properties, new ObjectMapper());
+			this.source = new RedisRouteMetricsSource(this.redis.template, this.properties,
+					JsonMapper.builder().build());
 		}
 		return this.source.collect().block().coverage();
 	}
@@ -169,7 +170,8 @@ class RedisRouteMetricsIndexTests {
 		InstanceIdentity identity = new InstanceIdentity(id);
 		LocalRouteMetricsSource local = new LocalRouteMetricsSource(new NoMeterRegistry(), new MetricsProperties(),
 				identity);
-		new RedisRouteMetricsPublisher(this.redis.template, local, this.properties, new ObjectMapper(), identity)
+		new RedisRouteMetricsPublisher(this.redis.template, local, this.properties, JsonMapper.builder().build(),
+				identity)
 			.publish()
 			.block();
 	}

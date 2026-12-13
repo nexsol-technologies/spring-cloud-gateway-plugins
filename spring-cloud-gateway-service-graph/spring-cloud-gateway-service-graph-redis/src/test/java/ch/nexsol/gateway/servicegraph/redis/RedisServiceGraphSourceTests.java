@@ -22,11 +22,11 @@ import java.util.Map;
 
 import ch.nexsol.gateway.servicegraph.GraphEdge;
 import ch.nexsol.gateway.servicegraph.ServiceGraphSnapshot;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.data.domain.Range;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
@@ -110,11 +110,13 @@ class RedisServiceGraphSourceTests {
 	}
 
 	private void publish(String instanceId, GraphEdge... edges) throws Exception {
-		this.keyspace.put("gateway:service-graph:" + instanceId, new ObjectMapper().writeValueAsString(edges));
+		this.keyspace.put("gateway:service-graph:" + instanceId,
+				JsonMapper.builder().build().writeValueAsString(edges));
 	}
 
 	private RedisServiceGraphSource source() {
-		return new RedisServiceGraphSource(this.redisTemplate, new RedisServiceGraphProperties(), new ObjectMapper());
+		return new RedisServiceGraphSource(this.redisTemplate, new RedisServiceGraphProperties(),
+				JsonMapper.builder().build());
 	}
 
 }

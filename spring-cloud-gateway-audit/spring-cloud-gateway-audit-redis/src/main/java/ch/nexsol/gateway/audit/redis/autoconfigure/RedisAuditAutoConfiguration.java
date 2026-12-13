@@ -21,7 +21,6 @@ import ch.nexsol.gateway.audit.AuditEventSerializer;
 import ch.nexsol.gateway.audit.autoconfigure.AuditAutoConfiguration;
 import ch.nexsol.gateway.audit.redis.RedisAuditEventPublisher;
 import ch.nexsol.gateway.audit.redis.RedisAuditProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -59,15 +58,14 @@ public class RedisAuditAutoConfiguration {
 	 * Registers the Redis audit publisher.
 	 * @param redisTemplate the reactive Redis template
 	 * @param properties the Redis audit properties
-	 * @param objectMapper the object mapper used to render the payload
 	 * @return the Redis audit publisher bean
 	 */
 	@Bean
 	@ConditionalOnMissingBean(AuditEventPublisher.class)
 	@ConditionalOnSingleCandidate(ReactiveStringRedisTemplate.class)
 	AuditEventPublisher redisAuditEventPublisher(ReactiveStringRedisTemplate redisTemplate,
-			RedisAuditProperties properties, ObjectMapper objectMapper) {
-		return new RedisAuditEventPublisher(redisTemplate, new AuditEventSerializer(objectMapper), properties);
+			RedisAuditProperties properties) {
+		return new RedisAuditEventPublisher(redisTemplate, new AuditEventSerializer(), properties);
 	}
 
 }

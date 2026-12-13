@@ -1,0 +1,11 @@
+# Read by spring-cloud-gateway-routes-configserver over HTTP, from this gateway itself:
+# the same file format a Config Server serves.
+routes:
+  - id: configserver_route
+    uri: http://localhost:8080
+    predicates:
+      - Path=/configserver-demo/**
+    filters:
+      - StripPrefix=1
+    metadata:
+      source: configserver

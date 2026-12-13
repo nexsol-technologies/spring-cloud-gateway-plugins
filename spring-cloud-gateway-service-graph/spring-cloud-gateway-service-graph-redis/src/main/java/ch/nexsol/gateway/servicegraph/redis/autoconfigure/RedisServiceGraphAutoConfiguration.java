@@ -23,8 +23,9 @@ import ch.nexsol.gateway.servicegraph.autoconfigure.ServiceGraphAutoConfiguratio
 import ch.nexsol.gateway.servicegraph.redis.RedisServiceGraphProperties;
 import ch.nexsol.gateway.servicegraph.redis.RedisServiceGraphPublisher;
 import ch.nexsol.gateway.servicegraph.redis.RedisServiceGraphSource;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -48,6 +49,12 @@ import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 @ConditionalOnClass({ ReactiveStringRedisTemplate.class, MeterRegistry.class })
 @ConditionalOnProperty(name = "spring.cloud.gateway.server.webflux.service-graph.enabled", matchIfMissing = true)
 public class RedisServiceGraphAutoConfiguration {
+
+	// Jackson 3 refuses a primitive that is missing unless told otherwise, and the
+	// instances of a fleet being upgraded read what the other version published.
+	private static final JsonMapper JSON_MAPPER = JsonMapper.builder()
+		.disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+		.build();
 
 	/**
 	 * Holds the beans behind the provider selector. Two levels because
@@ -86,16 +93,15 @@ public class RedisServiceGraphAutoConfiguration {
 		 * @param redisTemplate the reactive Redis template
 		 * @param localSource the local service graph source
 		 * @param properties the Redis configuration
-		 * @param objectMapper the mapper rendering the edges
 		 * @param identity the identity of the running instance
 		 * @return the publisher
 		 */
 		@Bean
 		@ConditionalOnSingleCandidate(ReactiveStringRedisTemplate.class)
 		RedisServiceGraphPublisher redisServiceGraphPublisher(ReactiveStringRedisTemplate redisTemplate,
-				LocalServiceGraphSource localSource, RedisServiceGraphProperties properties, ObjectMapper objectMapper,
+				LocalServiceGraphSource localSource, RedisServiceGraphProperties properties,
 				InstanceIdentity identity) {
-			return new RedisServiceGraphPublisher(redisTemplate, localSource, properties, objectMapper, identity);
+			return new RedisServiceGraphPublisher(redisTemplate, localSource, properties, JSON_MAPPER, identity);
 		}
 
 		/**
@@ -104,7 +110,6 @@ public class RedisServiceGraphAutoConfiguration {
 		 * the consolidated graph.
 		 * @param redisTemplate the reactive Redis template
 		 * @param properties the Redis configuration
-		 * @param objectMapper the mapper reading the published edges
 		 * @return the Redis service graph source
 		 */
 		@Bean
@@ -112,8 +117,8 @@ public class RedisServiceGraphAutoConfiguration {
 		@ConditionalOnMissingBean(RedisServiceGraphSource.class)
 		@ConditionalOnSingleCandidate(ReactiveStringRedisTemplate.class)
 		RedisServiceGraphSource redisServiceGraphSource(ReactiveStringRedisTemplate redisTemplate,
-				RedisServiceGraphProperties properties, ObjectMapper objectMapper) {
-			return new RedisServiceGraphSource(redisTemplate, properties, objectMapper);
+				RedisServiceGraphProperties properties) {
+			return new RedisServiceGraphSource(redisTemplate, properties, JSON_MAPPER);
 		}
 
 	}

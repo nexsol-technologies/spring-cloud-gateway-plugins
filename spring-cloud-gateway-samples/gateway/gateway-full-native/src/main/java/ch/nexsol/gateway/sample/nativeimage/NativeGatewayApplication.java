@@ -16,15 +16,17 @@
 
 package ch.nexsol.gateway.sample.nativeimage;
 
+import ch.nexsol.gateway.commons.security.SecuredPaths;
+
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.NativeDetector;
 import org.springframework.security.core.userdetails.MapReactiveUserDetailsService;
 import org.springframework.security.core.userdetails.User;
 
 /**
- * Gateway sample carrying every plugin that contributes ahead-of-time hints, built as a
- * GraalVM native image.
+ * Gateway sample carrying every plugin, built as a GraalVM native image.
  * <p>
  * This is the build the hints exist for: a route argument bound reflectively, an OpenAPI
  * contract parsed reflectively and a reading serialized reflectively all fail here, and
@@ -34,6 +36,15 @@ import org.springframework.security.core.userdetails.User;
 public class NativeGatewayApplication {
 
 	public static void main(String[] args) {
+		// On Java 25 Netty leaves sun.misc.Unsafe alone by default and frees its direct
+		// buffers through Arena.ofShared(), which an image rejects unless built with
+		// -H:+SharedArenaSupport — and GraalVM 25.0.4 fails to compile the Kafka client
+		// with it. The thread freeing a buffer dies, and the Redis client, waiting for
+		// it, never lets the gateway stop. An image has Unsafe without the restrictions
+		// of the JDK, so Netty is told to use it, before any of its classes is loaded.
+		if (NativeDetector.inNativeImage() && System.getProperty("io.netty.noUnsafe") == null) {
+			System.setProperty("io.netty.noUnsafe", "false");
+		}
 		SpringApplication.run(NativeGatewayApplication.class, args);
 	}
 
@@ -50,6 +61,17 @@ public class NativeGatewayApplication {
 	MapReactiveUserDetailsService sampleUser() {
 		return new MapReactiveUserDetailsService(
 				User.withUsername("sample").password("{noop}sample").roles("READ").build());
+	}
+
+	/**
+	 * The two files this gateway serves to itself from {@code src/main/resources/static}:
+	 * the contract the OpenAPI hub probes and the route file the Config Server source
+	 * reads. Both are fetched without credentials, which the console's login refuses.
+	 * @return the open paths
+	 */
+	@Bean
+	SecuredPaths sampleStaticFiles() {
+		return SecuredPaths.open("/openapi/bookstore.yaml", "/config/routes.yaml");
 	}
 
 }

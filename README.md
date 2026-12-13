@@ -86,8 +86,16 @@ and as a GraalVM native image. One sample stands for each build:
 
 Ahead-of-time processing evaluates the `@Conditional` annotations at build time, and the
 plugins here are gated on properties — all but the console, which is on whenever it is on the
-classpath: build with the profile and the properties the application will run with. A class data sharing archive and an AOT cache are not concerned — they record
-the classes a run loaded and nothing else.
+classpath: build with the profile and the properties the application will run with. In a
+native image, the load balancer reaches only the services named at build time in
+`spring.cloud.loadbalancer.eager-load.clients` — an `lb://` route to any other one fails.
+On Java 25, start the image with `-Dio.netty.noUnsafe=false`: Netty 4.2 otherwise frees its
+direct buffers through `Arena.ofShared()`, which an image rejects by default, and the thread
+freeing one dies — a Redis client then never finishes shutting down, and neither does the
+gateway. The [native sample](spring-cloud-gateway-samples/gateway/gateway-full-native/README.md)
+sets it in its `main` method.
+A class data sharing archive and an AOT cache are not concerned — they record the classes a run
+loaded and nothing else.
 
 ## Software bill of materials
 

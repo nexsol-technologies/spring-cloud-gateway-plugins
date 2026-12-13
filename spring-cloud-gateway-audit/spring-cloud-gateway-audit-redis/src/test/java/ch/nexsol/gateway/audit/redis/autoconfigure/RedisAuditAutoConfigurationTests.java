@@ -20,7 +20,6 @@ import ch.nexsol.gateway.audit.AuditEventPublisher;
 import ch.nexsol.gateway.audit.DefaultAuditEventPublisher;
 import ch.nexsol.gateway.audit.autoconfigure.AuditAutoConfiguration;
 import ch.nexsol.gateway.audit.redis.RedisAuditEventPublisher;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -36,7 +35,6 @@ class RedisAuditAutoConfigurationTests {
 	private final ApplicationContextRunner runner = new ApplicationContextRunner()
 		.withConfiguration(AutoConfigurations.of(DataRedisReactiveAutoConfiguration.class, AuditAutoConfiguration.class,
 				RedisAuditAutoConfiguration.class))
-		.withBean(ObjectMapper.class)
 		.withBean(ReactiveRedisConnectionFactory.class, () -> mock(ReactiveRedisConnectionFactory.class));
 
 	@Test

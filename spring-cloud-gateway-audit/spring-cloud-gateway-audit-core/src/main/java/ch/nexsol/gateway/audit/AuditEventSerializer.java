@@ -16,8 +16,8 @@
 
 package ch.nexsol.gateway.audit;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Serializes an {@link AuditEvent}'s attributes to a JSON string. Shared by the provider
@@ -25,15 +25,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  */
 public class AuditEventSerializer {
 
-	private final ObjectMapper objectMapper;
-
-	/**
-	 * Create a new serializer.
-	 * @param objectMapper the object mapper used to render the attributes
-	 */
-	public AuditEventSerializer(ObjectMapper objectMapper) {
-		this.objectMapper = objectMapper;
-	}
+	private final JsonMapper jsonMapper = JsonMapper.builder().build();
 
 	/**
 	 * Render the event attributes as a JSON object.
@@ -42,9 +34,9 @@ public class AuditEventSerializer {
 	 */
 	public String toJson(AuditEvent event) {
 		try {
-			return this.objectMapper.writeValueAsString(event.attributes());
+			return this.jsonMapper.writeValueAsString(event.attributes());
 		}
-		catch (JsonProcessingException ex) {
+		catch (JacksonException ex) {
 			throw new IllegalStateException("Unable to serialize audit event", ex);
 		}
 	}

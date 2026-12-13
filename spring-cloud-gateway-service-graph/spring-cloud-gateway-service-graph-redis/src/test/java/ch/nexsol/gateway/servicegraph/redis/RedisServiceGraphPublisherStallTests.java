@@ -20,7 +20,6 @@ import java.time.Duration;
 
 import ch.nexsol.gateway.commons.InstanceIdentity;
 import ch.nexsol.gateway.servicegraph.LocalServiceGraphSource;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
@@ -29,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
 import reactor.test.scheduler.VirtualTimeScheduler;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
@@ -121,7 +121,7 @@ class RedisServiceGraphPublisherStallTests {
 		ObjectProvider<MeterRegistry> provider = mock(ObjectProvider.class);
 		when(provider.getIfAvailable()).thenReturn(new SimpleMeterRegistry());
 		LocalServiceGraphSource localSource = new LocalServiceGraphSource(provider, new InstanceIdentity("pod-a"));
-		return new RedisServiceGraphPublisher(this.redisTemplate, localSource, properties, new ObjectMapper(),
+		return new RedisServiceGraphPublisher(this.redisTemplate, localSource, properties, JsonMapper.builder().build(),
 				new InstanceIdentity("pod-a"));
 	}
 

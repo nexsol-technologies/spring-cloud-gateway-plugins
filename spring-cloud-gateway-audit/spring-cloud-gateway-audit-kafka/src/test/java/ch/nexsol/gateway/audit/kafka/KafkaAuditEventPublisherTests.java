@@ -22,7 +22,6 @@ import java.util.concurrent.CompletableFuture;
 
 import ch.nexsol.gateway.audit.AuditEvent;
 import ch.nexsol.gateway.audit.AuditEventSerializer;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -44,7 +43,7 @@ class KafkaAuditEventPublisherTests {
 		KafkaTemplate<Object, Object> template = mock(KafkaTemplate.class);
 		given(template.send(anyString(), any())).willReturn(CompletableFuture.completedFuture(null));
 		KafkaAuditEventPublisher publisher = new KafkaAuditEventPublisher(template, "gateway-audit",
-				new AuditEventSerializer(new ObjectMapper()));
+				new AuditEventSerializer());
 
 		publisher.publish(new AuditEvent(Instant.now(), Map.of("request.path", "/book")));
 

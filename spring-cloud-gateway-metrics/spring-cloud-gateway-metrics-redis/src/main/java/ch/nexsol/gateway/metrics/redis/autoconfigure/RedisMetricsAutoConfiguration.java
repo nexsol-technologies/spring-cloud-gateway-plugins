@@ -29,10 +29,11 @@ import ch.nexsol.gateway.metrics.redis.RedisInstanceMetricsSource;
 import ch.nexsol.gateway.metrics.redis.RedisMetricsProperties;
 import ch.nexsol.gateway.metrics.redis.RedisRouteMetricsPublisher;
 import ch.nexsol.gateway.metrics.redis.RedisRouteMetricsSource;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.jvm.convention.JvmCpuMeterConventions;
 import io.micrometer.core.instrument.binder.jvm.convention.JvmMemoryMeterConventions;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -58,6 +59,12 @@ import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 @ConditionalOnClass({ ReactiveStringRedisTemplate.class, MeterRegistry.class })
 @ConditionalOnProperty(name = "spring.cloud.gateway.server.webflux.metrics.enabled", matchIfMissing = true)
 public class RedisMetricsAutoConfiguration {
+
+	// Jackson 3 refuses a primitive that is missing unless told otherwise, and the
+	// instances of a fleet being upgraded read what the other version published.
+	private static final JsonMapper JSON_MAPPER = JsonMapper.builder()
+		.disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+		.build();
 
 	/**
 	 * Holds the beans behind the provider selector. Two levels because
@@ -99,16 +106,14 @@ public class RedisMetricsAutoConfiguration {
 		 * @param redisTemplate the reactive Redis template
 		 * @param localSource the local route metrics source
 		 * @param properties the Redis configuration
-		 * @param objectMapper the mapper rendering the figures
 		 * @param identity the identity of the running instance
 		 * @return the publisher
 		 */
 		@Bean
 		@ConditionalOnSingleCandidate(ReactiveStringRedisTemplate.class)
 		RedisRouteMetricsPublisher redisRouteMetricsPublisher(ReactiveStringRedisTemplate redisTemplate,
-				LocalRouteMetricsSource localSource, RedisMetricsProperties properties, ObjectMapper objectMapper,
-				InstanceIdentity identity) {
-			return new RedisRouteMetricsPublisher(redisTemplate, localSource, properties, objectMapper, identity);
+				LocalRouteMetricsSource localSource, RedisMetricsProperties properties, InstanceIdentity identity) {
+			return new RedisRouteMetricsPublisher(redisTemplate, localSource, properties, JSON_MAPPER, identity);
 		}
 
 		/**
@@ -117,7 +122,6 @@ public class RedisMetricsAutoConfiguration {
 		 * get the consolidated figures.
 		 * @param redisTemplate the reactive Redis template
 		 * @param properties the Redis configuration
-		 * @param objectMapper the mapper reading the published figures
 		 * @return the Redis route metrics source
 		 */
 		@Bean
@@ -125,8 +129,8 @@ public class RedisMetricsAutoConfiguration {
 		@ConditionalOnMissingBean(RedisRouteMetricsSource.class)
 		@ConditionalOnSingleCandidate(ReactiveStringRedisTemplate.class)
 		RedisRouteMetricsSource redisRouteMetricsSource(ReactiveStringRedisTemplate redisTemplate,
-				RedisMetricsProperties properties, ObjectMapper objectMapper) {
-			return new RedisRouteMetricsSource(redisTemplate, properties, objectMapper);
+				RedisMetricsProperties properties) {
+			return new RedisRouteMetricsSource(redisTemplate, properties, JSON_MAPPER);
 		}
 
 		/**
@@ -159,7 +163,6 @@ public class RedisMetricsAutoConfiguration {
 		 * @param redisTemplate the reactive Redis template
 		 * @param localSource the local instance metrics source
 		 * @param properties the Redis configuration
-		 * @param objectMapper the mapper rendering the figures
 		 * @param identity the identity of the running instance
 		 * @return the publisher
 		 */
@@ -168,9 +171,9 @@ public class RedisMetricsAutoConfiguration {
 		@ConditionalOnProperty(name = "spring.cloud.gateway.server.webflux.metrics.instance.enabled",
 				matchIfMissing = true)
 		RedisInstanceMetricsPublisher redisInstanceMetricsPublisher(ReactiveStringRedisTemplate redisTemplate,
-				LocalInstanceMetricsSource localSource, RedisMetricsProperties properties, ObjectMapper objectMapper,
-				InstanceIdentity identity, InstanceUri instanceUri) {
-			return new RedisInstanceMetricsPublisher(redisTemplate, localSource, properties, objectMapper, identity,
+				LocalInstanceMetricsSource localSource, RedisMetricsProperties properties, InstanceIdentity identity,
+				InstanceUri instanceUri) {
+			return new RedisInstanceMetricsPublisher(redisTemplate, localSource, properties, JSON_MAPPER, identity,
 					instanceUri);
 		}
 
@@ -194,7 +197,6 @@ public class RedisMetricsAutoConfiguration {
 		 * must get every instance.
 		 * @param redisTemplate the reactive Redis template
 		 * @param properties the Redis configuration
-		 * @param objectMapper the mapper reading the published figures
 		 * @return the Redis instance metrics source
 		 */
 		@Bean
@@ -202,8 +204,8 @@ public class RedisMetricsAutoConfiguration {
 		@ConditionalOnMissingBean(RedisInstanceMetricsSource.class)
 		@ConditionalOnSingleCandidate(ReactiveStringRedisTemplate.class)
 		RedisInstanceMetricsSource redisInstanceMetricsSource(ReactiveStringRedisTemplate redisTemplate,
-				RedisMetricsProperties properties, ObjectMapper objectMapper) {
-			return new RedisInstanceMetricsSource(redisTemplate, properties, objectMapper);
+				RedisMetricsProperties properties) {
+			return new RedisInstanceMetricsSource(redisTemplate, properties, JSON_MAPPER);
 		}
 
 	}

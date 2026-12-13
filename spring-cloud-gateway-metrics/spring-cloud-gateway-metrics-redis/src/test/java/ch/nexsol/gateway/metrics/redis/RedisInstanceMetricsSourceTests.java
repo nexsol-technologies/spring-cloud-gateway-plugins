@@ -27,11 +27,11 @@ import ch.nexsol.gateway.metrics.InstanceMetric.JvmStats;
 import ch.nexsol.gateway.metrics.InstanceMetric.NettyStats;
 import ch.nexsol.gateway.metrics.InstanceMetric.SystemStats;
 import ch.nexsol.gateway.metrics.InstanceMetricsSnapshot;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.data.domain.Range;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
@@ -49,7 +49,7 @@ import static org.mockito.Mockito.when;
  */
 class RedisInstanceMetricsSourceTests {
 
-	private final ObjectMapper objectMapper = new ObjectMapper();
+	private final JsonMapper objectMapper = JsonMapper.builder().build();
 
 	private ReactiveStringRedisTemplate redisTemplate;
 

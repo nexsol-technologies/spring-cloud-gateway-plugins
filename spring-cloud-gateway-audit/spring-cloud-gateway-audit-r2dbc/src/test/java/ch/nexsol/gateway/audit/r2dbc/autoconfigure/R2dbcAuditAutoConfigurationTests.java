@@ -20,7 +20,6 @@ import ch.nexsol.gateway.audit.AuditEventPublisher;
 import ch.nexsol.gateway.audit.DefaultAuditEventPublisher;
 import ch.nexsol.gateway.audit.autoconfigure.AuditAutoConfiguration;
 import ch.nexsol.gateway.audit.r2dbc.R2dbcAuditEventPublisher;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -34,8 +33,7 @@ class R2dbcAuditAutoConfigurationTests {
 	private final ApplicationContextRunner runner = new ApplicationContextRunner()
 		.withConfiguration(AutoConfigurations.of(R2dbcAutoConfiguration.class, AuditAutoConfiguration.class,
 				R2dbcAuditAutoConfiguration.class))
-		.withPropertyValues("spring.r2dbc.url=r2dbc:h2:mem:///audit")
-		.withBean(ObjectMapper.class);
+		.withPropertyValues("spring.r2dbc.url=r2dbc:h2:mem:///audit");
 
 	@Test
 	void registersR2dbcPublisherWhenSelected() {

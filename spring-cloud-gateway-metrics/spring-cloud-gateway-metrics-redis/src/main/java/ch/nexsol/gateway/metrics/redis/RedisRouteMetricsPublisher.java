@@ -20,10 +20,10 @@ import ch.nexsol.gateway.commons.InstanceIdentity;
 import ch.nexsol.gateway.commons.redis.InstancePublisher;
 import ch.nexsol.gateway.metrics.LocalRouteMetricsSource;
 import ch.nexsol.gateway.metrics.RouteMetricsAggregator;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.context.SmartLifecycle;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
@@ -47,15 +47,15 @@ public class RedisRouteMetricsPublisher implements SmartLifecycle {
 	 * @param redisTemplate the reactive Redis template
 	 * @param localSource the source reading this instance's meter registry
 	 * @param properties the Redis configuration
-	 * @param objectMapper the mapper rendering the figures
+	 * @param jsonMapper the mapper rendering the figures
 	 * @param identity the identity of the running instance
 	 */
 	public RedisRouteMetricsPublisher(ReactiveStringRedisTemplate redisTemplate, LocalRouteMetricsSource localSource,
-			RedisMetricsProperties properties, ObjectMapper objectMapper, InstanceIdentity identity) {
+			RedisMetricsProperties properties, JsonMapper jsonMapper, InstanceIdentity identity) {
 		this.publisher = new InstancePublisher(redisTemplate, properties.getKeyPrefix(), identity.id(),
 				properties.getPublishInterval(), properties.getTimeToLive(),
-				() -> objectMapper.writeValueAsString(RouteMetricsAggregator.merge(localSource.read())),
-				"route metrics", LOG);
+				() -> jsonMapper.writeValueAsString(RouteMetricsAggregator.merge(localSource.read())), "route metrics",
+				LOG);
 	}
 
 	@Override

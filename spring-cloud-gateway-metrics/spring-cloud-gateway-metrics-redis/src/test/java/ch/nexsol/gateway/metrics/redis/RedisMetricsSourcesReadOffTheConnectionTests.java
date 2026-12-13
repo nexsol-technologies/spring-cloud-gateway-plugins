@@ -27,9 +27,6 @@ import ch.nexsol.gateway.metrics.InstanceMetric;
 import ch.nexsol.gateway.metrics.InstanceMetricsSnapshot;
 import ch.nexsol.gateway.metrics.RouteMetric;
 import ch.nexsol.gateway.metrics.RouteMetricsSnapshot;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -38,6 +35,9 @@ import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 import reactor.test.StepVerifier;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.data.domain.Range;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
@@ -86,7 +86,8 @@ class RedisMetricsSourcesReadOffTheConnectionTests {
 
 	@Test
 	void parsesTheRouteFiguresOffTheThreadTheReplyArrivedOn() throws Exception {
-		repliesOnTheConnectionThread(Map.of("gateway:metrics:pod-a", new ObjectMapper()
+		repliesOnTheConnectionThread(Map.of("gateway:metrics:pod-a", JsonMapper.builder()
+			.build()
 			.writeValueAsString(List.of(new RouteMetric("orders", "http://orders", 1, 1.0, 1.0, 0, 0.0, 0, 0.0)))));
 
 		RouteMetricsSnapshot snapshot = new RedisRouteMetricsSource(this.redisTemplate, new RedisMetricsProperties(),
@@ -100,8 +101,10 @@ class RedisMetricsSourcesReadOffTheConnectionTests {
 
 	@Test
 	void parsesTheInstanceFiguresOffTheThreadTheReplyArrivedOn() throws Exception {
-		repliesOnTheConnectionThread(Map.of("gateway:instances:pod-a", new ObjectMapper()
-			.writeValueAsString(new InstanceMetric("pod-a", null, 1, null, null, null, List.of(), null))));
+		repliesOnTheConnectionThread(Map.of("gateway:instances:pod-a",
+				JsonMapper.builder()
+					.build()
+					.writeValueAsString(new InstanceMetric("pod-a", null, 1, null, null, null, List.of(), null))));
 
 		InstanceMetricsSnapshot snapshot = new RedisInstanceMetricsSource(this.redisTemplate,
 				new RedisMetricsProperties(), this.objectMapper)
@@ -166,18 +169,18 @@ class RedisMetricsSourcesReadOffTheConnectionTests {
 	 * Records the thread every payload was parsed on.
 	 */
 	@SuppressWarnings("serial")
-	private static final class ThreadRecordingObjectMapper extends ObjectMapper {
+	private static final class ThreadRecordingObjectMapper extends JsonMapper {
 
 		private final Set<String> threads = ConcurrentHashMap.newKeySet();
 
 		@Override
-		public <T> T readValue(String content, Class<T> valueType) throws JsonProcessingException {
+		public <T> T readValue(String content, Class<T> valueType) throws JacksonException {
 			this.threads.add(Thread.currentThread().getName());
 			return super.readValue(content, valueType);
 		}
 
 		@Override
-		public <T> T readValue(String content, TypeReference<T> valueTypeRef) throws JsonProcessingException {
+		public <T> T readValue(String content, TypeReference<T> valueTypeRef) throws JacksonException {
 			this.threads.add(Thread.currentThread().getName());
 			return super.readValue(content, valueTypeRef);
 		}

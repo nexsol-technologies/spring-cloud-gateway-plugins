@@ -21,7 +21,6 @@ import java.time.Duration;
 import ch.nexsol.gateway.commons.InstanceIdentity;
 import ch.nexsol.gateway.metrics.LocalRouteMetricsSource;
 import ch.nexsol.gateway.metrics.MetricsProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
@@ -30,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
 import reactor.test.scheduler.VirtualTimeScheduler;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
@@ -123,7 +123,7 @@ class RedisRouteMetricsPublisherStallTests {
 		when(provider.getIfAvailable()).thenReturn(new SimpleMeterRegistry());
 		LocalRouteMetricsSource localSource = new LocalRouteMetricsSource(provider, new MetricsProperties(),
 				new InstanceIdentity("pod-a"));
-		return new RedisRouteMetricsPublisher(this.redisTemplate, localSource, properties, new ObjectMapper(),
+		return new RedisRouteMetricsPublisher(this.redisTemplate, localSource, properties, JsonMapper.builder().build(),
 				new InstanceIdentity("pod-a"));
 	}
 

@@ -23,11 +23,11 @@ import ch.nexsol.gateway.commons.redis.InstancePayloadReader;
 import ch.nexsol.gateway.servicegraph.GraphEdge;
 import ch.nexsol.gateway.servicegraph.ServiceGraphSnapshot;
 import ch.nexsol.gateway.servicegraph.ServiceGraphSource;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 
@@ -54,13 +54,13 @@ public class RedisServiceGraphSource implements ServiceGraphSource {
 	 * Creates the source reading the published edges.
 	 * @param redisTemplate the reactive Redis template
 	 * @param properties the Redis configuration
-	 * @param objectMapper the mapper reading the published edges
+	 * @param jsonMapper the mapper reading the published edges
 	 */
 	public RedisServiceGraphSource(ReactiveStringRedisTemplate redisTemplate, RedisServiceGraphProperties properties,
-			ObjectMapper objectMapper) {
+			JsonMapper jsonMapper) {
 		this.reader = new InstancePayloadReader<>(
 				new InstanceIndex(redisTemplate, properties.getKeyPrefix(), properties.getTimeToLive()),
-				properties.getTimeout(), (payload) -> objectMapper.readValue(payload, EDGE_LIST), "service graph", LOG);
+				properties.getTimeout(), (payload) -> jsonMapper.readValue(payload, EDGE_LIST), "service graph", LOG);
 	}
 
 	@Override

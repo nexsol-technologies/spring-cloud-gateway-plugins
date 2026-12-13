@@ -46,6 +46,8 @@ import org.springframework.cloud.gateway.route.RouteDefinitionLocator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.web.reactive.function.client.ClientRequest;
+import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
 import org.springframework.web.reactive.function.client.ExchangeStrategies;
 import org.springframework.web.reactive.function.client.WebClient;
 
@@ -74,8 +76,9 @@ public class GatewayMcpHubAutoConfiguration {
 	/**
 	 * The client the contracts are read and the tool calls made with. It resolves an
 	 * {@code lb://} service through the load balancer when the application has one, and
-	 * buffers a contract up to {@code max-document-size}; the body of a tool call is held
-	 * to {@code max-response-size} by the invoker, whatever the codecs of this client.
+	 * only that: the tool calls go to the gateway's own address. It buffers a contract up
+	 * to {@code max-document-size}; the body of a tool call is held to
+	 * {@code max-response-size} by the invoker, whatever the codecs of this client.
 	 * @param hubProperties the hub settings, for the size a contract may reach
 	 * @param loadBalancer the load balancer filter, when the application has one
 	 * @return the client
@@ -91,8 +94,31 @@ public class GatewayMcpHubAutoConfiguration {
 			.exchangeStrategies(ExchangeStrategies.builder()
 				.codecs((codecs) -> codecs.defaultCodecs().maxInMemorySize(limit))
 				.build());
-		loadBalancer.ifAvailable(builder::filter);
+		loadBalancer.ifAvailable((balancer) -> builder.filter(registeredServicesOnly(balancer)));
 		return builder.build();
+	}
+
+	/**
+	 * Hands the load balancer the {@code lb://} requests alone. It takes the host of
+	 * whatever it is given for the name of a service, so the gateway's own address would
+	 * be answered 503; and it keeps the scheme it is given unless the instance it picks
+	 * names one of its own, which those of the simple discovery client or of Consul do
+	 * not. Given {@code http}, it switches to {@code https} for a secure instance.
+	 * @param balancer the load balancer filter
+	 * @return the filter
+	 */
+	private static ExchangeFilterFunction registeredServicesOnly(ExchangeFilterFunction balancer) {
+		return (request, next) -> {
+			URI url = request.url();
+			if (!"lb".equalsIgnoreCase(url.getScheme())) {
+				return next.exchange(request);
+			}
+			// The scheme is swapped in the text: told the URL is encoded,
+			// UriComponentsBuilder refuses characters java.net.URI allows bare, a bracket
+			// in a query or an accent in a path.
+			URI service = URI.create("http" + url.toString().substring(url.getScheme().length()));
+			return balancer.filter(ClientRequest.from(request).url(service).build(), next);
+		};
 	}
 
 	@Bean

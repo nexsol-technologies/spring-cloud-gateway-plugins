@@ -24,11 +24,11 @@ import ch.nexsol.gateway.metrics.RouteMetric;
 import ch.nexsol.gateway.metrics.RouteMetricsAggregator;
 import ch.nexsol.gateway.metrics.RouteMetricsSnapshot;
 import ch.nexsol.gateway.metrics.RouteMetricsSource;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 
@@ -55,14 +55,13 @@ public class RedisRouteMetricsSource implements RouteMetricsSource {
 	 * Creates the source reading the published figures.
 	 * @param redisTemplate the reactive Redis template
 	 * @param properties the Redis configuration
-	 * @param objectMapper the mapper reading the published figures
+	 * @param jsonMapper the mapper reading the published figures
 	 */
 	public RedisRouteMetricsSource(ReactiveStringRedisTemplate redisTemplate, RedisMetricsProperties properties,
-			ObjectMapper objectMapper) {
+			JsonMapper jsonMapper) {
 		this.reader = new InstancePayloadReader<>(
 				new InstanceIndex(redisTemplate, properties.getKeyPrefix(), properties.getTimeToLive()),
-				properties.getTimeout(), (payload) -> objectMapper.readValue(payload, METRIC_LIST), "route metrics",
-				LOG);
+				properties.getTimeout(), (payload) -> jsonMapper.readValue(payload, METRIC_LIST), "route metrics", LOG);
 	}
 
 	@Override

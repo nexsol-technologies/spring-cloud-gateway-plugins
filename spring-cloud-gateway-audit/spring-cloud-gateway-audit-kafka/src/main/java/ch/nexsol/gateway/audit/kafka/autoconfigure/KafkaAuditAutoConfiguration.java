@@ -21,7 +21,6 @@ import ch.nexsol.gateway.audit.AuditEventSerializer;
 import ch.nexsol.gateway.audit.autoconfigure.AuditAutoConfiguration;
 import ch.nexsol.gateway.audit.kafka.KafkaAuditEventPublisher;
 import ch.nexsol.gateway.audit.kafka.KafkaAuditProperties;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -58,15 +57,14 @@ public class KafkaAuditAutoConfiguration {
 	 * Registers the Kafka audit publisher.
 	 * @param kafkaTemplate the Kafka template
 	 * @param properties the Kafka audit properties
-	 * @param objectMapper the object mapper used to render the payload
 	 * @return the Kafka audit publisher bean
 	 */
 	@Bean
 	@ConditionalOnMissingBean(AuditEventPublisher.class)
 	@ConditionalOnSingleCandidate(KafkaTemplate.class)
 	AuditEventPublisher kafkaAuditEventPublisher(KafkaTemplate<Object, Object> kafkaTemplate,
-			KafkaAuditProperties properties, ObjectMapper objectMapper) {
-		return new KafkaAuditEventPublisher(kafkaTemplate, new AuditEventSerializer(objectMapper), properties);
+			KafkaAuditProperties properties) {
+		return new KafkaAuditEventPublisher(kafkaTemplate, new AuditEventSerializer(), properties);
 	}
 
 }

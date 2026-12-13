@@ -20,10 +20,10 @@ import ch.nexsol.gateway.commons.InstanceIdentity;
 import ch.nexsol.gateway.commons.redis.InstancePublisher;
 import ch.nexsol.gateway.metrics.InstanceMetric;
 import ch.nexsol.gateway.metrics.LocalInstanceMetricsSource;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.context.SmartLifecycle;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
@@ -46,17 +46,17 @@ public class RedisInstanceMetricsPublisher implements SmartLifecycle {
 	 * @param redisTemplate the reactive Redis template
 	 * @param localSource the source reading this instance's meter registry
 	 * @param properties the Redis configuration
-	 * @param objectMapper the mapper rendering the figures
+	 * @param jsonMapper the mapper rendering the figures
 	 * @param identity the identity of the running instance
 	 * @param instanceUri where this instance is reachable, published with its figures
 	 */
 	public RedisInstanceMetricsPublisher(ReactiveStringRedisTemplate redisTemplate,
-			LocalInstanceMetricsSource localSource, RedisMetricsProperties properties, ObjectMapper objectMapper,
+			LocalInstanceMetricsSource localSource, RedisMetricsProperties properties, JsonMapper jsonMapper,
 			InstanceIdentity identity, InstanceUri instanceUri) {
 		this.instanceUri = instanceUri;
 		this.publisher = new InstancePublisher(redisTemplate, properties.getInstanceKeyPrefix(), identity.id(),
 				properties.getPublishInterval(), properties.getTimeToLive(),
-				() -> objectMapper.writeValueAsString(reachableAt(localSource.read())), "instance metrics", LOG);
+				() -> jsonMapper.writeValueAsString(reachableAt(localSource.read())), "instance metrics", LOG);
 	}
 
 	@Override

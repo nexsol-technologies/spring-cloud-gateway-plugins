@@ -18,8 +18,8 @@ package ch.nexsol.gateway.servicegraph.redis;
 
 import ch.nexsol.gateway.commons.InstanceIdentity;
 import ch.nexsol.gateway.servicegraph.LocalServiceGraphSource;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -159,7 +159,8 @@ class RedisServiceGraphIndexTests {
 	private String coverage() {
 		// One source for the whole test, as a gateway has.
 		if (this.source == null) {
-			this.source = new RedisServiceGraphSource(this.redis.template, this.properties, new ObjectMapper());
+			this.source = new RedisServiceGraphSource(this.redis.template, this.properties,
+					JsonMapper.builder().build());
 		}
 		return this.source.collect().block().coverage();
 	}
@@ -167,7 +168,8 @@ class RedisServiceGraphIndexTests {
 	private void publish(String id) {
 		InstanceIdentity identity = new InstanceIdentity(id);
 		LocalServiceGraphSource local = new LocalServiceGraphSource(new NoMeterRegistry(), identity);
-		new RedisServiceGraphPublisher(this.redis.template, local, this.properties, new ObjectMapper(), identity)
+		new RedisServiceGraphPublisher(this.redis.template, local, this.properties, JsonMapper.builder().build(),
+				identity)
 			.publish()
 			.block();
 	}

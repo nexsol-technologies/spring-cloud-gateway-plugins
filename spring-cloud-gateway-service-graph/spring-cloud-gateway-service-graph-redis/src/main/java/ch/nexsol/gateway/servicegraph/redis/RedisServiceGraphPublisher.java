@@ -19,10 +19,10 @@ package ch.nexsol.gateway.servicegraph.redis;
 import ch.nexsol.gateway.commons.InstanceIdentity;
 import ch.nexsol.gateway.commons.redis.InstancePublisher;
 import ch.nexsol.gateway.servicegraph.LocalServiceGraphSource;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.context.SmartLifecycle;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
@@ -47,14 +47,14 @@ public class RedisServiceGraphPublisher implements SmartLifecycle {
 	 * @param redisTemplate the reactive Redis template
 	 * @param localSource the source reading this instance's counters
 	 * @param properties the Redis configuration
-	 * @param objectMapper the mapper rendering the edges
+	 * @param jsonMapper the mapper rendering the edges
 	 * @param identity the identity of the running instance
 	 */
 	public RedisServiceGraphPublisher(ReactiveStringRedisTemplate redisTemplate, LocalServiceGraphSource localSource,
-			RedisServiceGraphProperties properties, ObjectMapper objectMapper, InstanceIdentity identity) {
+			RedisServiceGraphProperties properties, JsonMapper jsonMapper, InstanceIdentity identity) {
 		this.publisher = new InstancePublisher(redisTemplate, properties.getKeyPrefix(), identity.id(),
 				properties.getPublishInterval(), properties.getTimeToLive(),
-				() -> objectMapper.writeValueAsString(localSource.read()), "service graph", LOG);
+				() -> jsonMapper.writeValueAsString(localSource.read()), "service graph", LOG);
 	}
 
 	@Override

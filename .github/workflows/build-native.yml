@@ -18,6 +18,18 @@ jobs:
   native:
     name: build-native
     runs-on: ubuntu-latest
+    # The one service the sample needs: the service graph, the metrics, the audit trail and
+    # the passive-scan findings are kept in it.
+    services:
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
 
       - name: free disk space
@@ -49,79 +61,120 @@ jobs:
           mvn -B -Pnative -DskipTests --no-transfer-progress \
               -pl spring-cloud-gateway-samples/gateway/gateway-full-native native:compile
 
-      - name: Start it and check the routes it built
+      - name: Start it and check what it built
+        env:
+          REDIS: ${{ job.services.redis.id }}
         run: |
           BIN=spring-cloud-gateway-samples/gateway/gateway-full-native/target/sample-gateway-full-native
+          B=http://localhost:8223
+          U=sample:sample
           "$BIN" > native.log 2>&1 &
           PID=$!
           trap 'kill $PID 2>/dev/null || true' EXIT
 
-          up=
-          for i in $(seq 1 60); do
-            if curl -sf http://localhost:8223/actuator/health > /dev/null; then up=yes; break; fi
-            sleep 1
-          done
-          if [ -z "$up" ]; then echo "the image never became healthy"; cat native.log; exit 1; fi
+          fail() { echo "$1"; cat native.log; exit 1; }
+          # Retries a check for a minute: what a refresh of the routes brings arrives after
+          # the request that asked for it.
+          eventually() {
+            for i in $(seq 1 60); do eval "$1" > /dev/null 2>&1 && return 0; sleep 1; done
+            return 1
+          }
+          mcp() {
+            curl -sf --max-time 10 -u $U -X POST $B/mcp -H 'Content-Type: application/json' \
+                -H 'Accept: application/json, text/event-stream' -d "$1"
+          }
+
+          eventually "curl -sf --max-time 5 $B/actuator/health" || fail "the image never became healthy"
+
+          # spring-cloud-gateway-routes-database: a route saved through the API is stored in
+          # H2 and published. Saving it also refreshes the routes once start-up has settled:
+          # the first route tables are built while the OpenAPI hub probes 'bookstore', which
+          # is this gateway, still busy building them.
+          SAVED=$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' -u $U -X POST $B/api/gateway/routes \
+              -H 'Content-Type: application/json' \
+              -d '{"routeId":"database-demo","uri":"http://localhost:8080","predicates":[{"name":"Path","args":{"patterns":"/database-demo/**"}}]}')
+          [ "$SAVED" = "200" ] || fail "the database route was not saved: $SAVED"
 
           # Every route of the sample carries a filter whose arguments are bound
           # reflectively: a missing hint shows up as a route the gateway never built. The
           # actuator sits behind the sample's one user, like everything the plugins put
-          # behind the console's security chain.
-          ROUTES=$(curl -sf -u sample:sample http://localhost:8223/actuator/gateway/routes) || {
-            echo "the routes endpoint did not answer"; cat native.log; exit 1;
-          }
-          echo "$ROUTES" | tr ',' '\n' | grep route_id || true
-          # files_httpbin_route comes from a file on the classpath, which an image embeds
-          # only when it is registered: without the hint the file reads empty and the
-          # route is never built, with nothing logged.
-          for id in authorization convert-http-method maintenance authorization-token audited bookstore files_httpbin_route; do
-            echo "$ROUTES" | grep -q "\"$id\"" || { echo "route $id was not built"; cat native.log; exit 1; }
+          # behind the console's security chain. files_httpbin_route comes from a file on
+          # the classpath, which an image embeds only when it is registered: without the
+          # hint the file reads empty and the route is never built, with nothing logged.
+          # configserver_route is fetched over HTTP and parsed, database-demo read back from
+          # H2, and the documentation route of 'bookstore' built from the registry.
+          for id in authorization convert-http-method maintenance authorization-token audited bookstore \
+              public-health files_httpbin_route configserver_route database-demo openapi-docs-discovery-bookstore; do
+            eventually "curl -sf --max-time 10 -u $U $B/actuator/gateway/routes | grep -q '\"route_id\":\"$id\"'" \
+              || fail "route $id was not built"
           done
+
+          # spring-cloud-gateway-routes-security: a route declared public is served without
+          # credentials, where every other route asks for them.
+          PUBLIC=$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' $B/public/health)
+          [ "$PUBLIC" = "200" ] || fail "the public route answered $PUBLIC, not 200"
+          CLOSED=$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' $B/authorization/x)
+          [ "$CLOSED" = "401" ] || fail "a route that is not public answered $CLOSED, not 401"
 
           # The passive scanner answers its readings as records Jackson writes reflectively:
           # one without a hint has no property to find, so the reading does not come back.
-          COVERAGE=$(curl -sf http://localhost:8223/passive-scan/coverage) || {
-            echo "the passive-scan coverage did not answer"; cat native.log; exit 1;
-          }
-          echo "$COVERAGE" | grep -q '"code"' || {
-            echo "the coverage came back without its readings: $COVERAGE"; cat native.log; exit 1;
-          }
-          SUMMARY=$(curl -sf http://localhost:8223/passive-scan/summary) || {
-            echo "the passive-scan summary did not answer"; cat native.log; exit 1;
-          }
-          echo "$SUMMARY" | grep -q '"total"' || {
-            echo "the summary came back without its readings: $SUMMARY"; cat native.log; exit 1;
-          }
+          COVERAGE=$(curl -sf --max-time 10 $B/passive-scan/coverage) || fail "the passive-scan coverage did not answer"
+          echo "$COVERAGE" | grep -q '"code"' || fail "the coverage came back without its readings: $COVERAGE"
+          SUMMARY=$(curl -sf --max-time 10 $B/passive-scan/summary) || fail "the passive-scan summary did not answer"
+          echo "$SUMMARY" | grep -q '"total"' || fail "the summary came back without its readings: $SUMMARY"
 
           # The contract is read on the first exchange of its route, through the OpenAPI
           # model and the mix-ins of swagger-core, all reached reflectively: a path the
           # contract does not declare is refused with a 400 by the filter, whereas a
           # contract that could not be read is forwarded to the closed port behind it.
-          CONTRACT=$(curl -s -o /dev/null -w '%{http_code}' -u sample:sample http://localhost:8223/bookstore/nope)
-          [ "$CONTRACT" = "400" ] || {
-            echo "the contract was not applied: /bookstore/nope answered $CONTRACT, not 400"; cat native.log; exit 1;
-          }
+          CONTRACT=$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' -u $U $B/bookstore/nope)
+          [ "$CONTRACT" = "400" ] || fail "the contract was not applied: /bookstore/nope answered $CONTRACT, not 400"
+
+          # The audit trail is published on a Redis channel, serialised by the audit's own
+          # mapper: an audited request must come out on it.
+          docker exec "$REDIS" timeout 10 redis-cli SUBSCRIBE gateway-audit > audit.out 2>&1 &
+          sleep 2
+          curl -s --max-time 10 -o /dev/null -u $U $B/audited/x
+          eventually "grep -q '\"route.id\":\"audited\"' audit.out" || fail "no audit event came out on Redis: $(cat audit.out)"
 
           # The console's data feeds are records Jackson writes, which needs their
-          # constructors as well as their accessors; the metrics feed always carries this
-          # instance, so its payload is never empty.
-          METRICS=$(curl -sf -u sample:sample http://localhost:8223/ui/metrics/instances/data) || {
-            echo "the metrics feed did not answer"; cat native.log; exit 1;
-          }
-          echo "$METRICS" | grep -q '"instances"' || {
-            echo "the metrics feed came back without its readings: $METRICS"; cat native.log; exit 1;
-          }
+          # constructors as well as their accessors. Both feeds below are written to Redis
+          # and read back from it, which is what they say they come from.
+          eventually "curl -sf --max-time 10 -u $U $B/ui/metrics/instances/data | grep -q 'via Redis'" \
+            || fail "the metrics feed was not read back from Redis: $(curl -s -u $U $B/ui/metrics/instances/data)"
+          eventually "curl -sf --max-time 10 -u $U $B/ui/service-graph/data | grep -q 'via Redis'" \
+            || fail "the service graph was not read back from Redis: $(curl -s -u $U $B/ui/service-graph/data)"
 
           # The console renders its view models through SpEL, which looks an accessor up
           # with Class.getMethods(): an unregistered one fails the expression, not the
           # request, so the page is fetched and its rendered markup checked.
-          CONSOLE=$(curl -sf http://localhost:8223/ui) || {
-            echo "the console did not answer"; cat native.log; exit 1;
-          }
+          CONSOLE=$(curl -sf --max-time 10 $B/ui) || fail "the console did not answer"
           echo "$CONSOLE" | grep -q 'data-gw-group' || {
-            echo "the console rendered without its navigation; a view model carries no hint"
-            echo "$CONSOLE" | head -40; cat native.log; exit 1;
+            echo "$CONSOLE" | head -40
+            fail "the console rendered without its navigation; a view model carries no hint"
           }
+
+          # spring-cloud-gateway-mcp-server: the tools are beans Spring AI's scanner reads,
+          # and their results records Jackson writes.
+          mcp '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_routes","arguments":{}}}' \
+            | grep -q 'files_httpbin_route' || fail "the list_routes tool did not answer the routes"
+          mcp '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"finding_summary","arguments":{}}}' \
+            | grep -q 'total' || fail "the finding_summary tool did not answer the findings"
+
+          # spring-cloud-gateway-mcp-hub: the contract of 'bookstore' is read through the
+          # load balancer and turned into tools, through the OpenAPI model springdoc does
+          # not register in full. A call of one is made through the gateway as the caller,
+          # and Basic credentials are not relayed: the gateway's own security answers it.
+          eventually "mcp '{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/list\"}' | grep -q 'bookstore__list_books'" \
+            || fail "the tools of the bookstore contract were not built"
+          mcp '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"bookstore__list_books","arguments":{}}}' \
+            | grep -q 'HTTP 401' || fail "the bookstore__list_books tool did not reach the gateway"
+
+          # The image stops on SIGTERM, as a pod is stopped. A thread of the Redis client
+          # that dies while shutting down leaves the client, and the gateway with it,
+          # waiting for good.
+          kill $PID
+          eventually "! kill -0 $PID" || fail "the image did not stop within a minute of SIGTERM"
 
       - name: Upload the native build log
         if: always()
@@ -131,5 +184,6 @@ jobs:
           path: |
             spring-cloud-gateway-samples/gateway/gateway-full-native/target/native/**/*.txt
             native.log
+            audit.out
           if-no-files-found: warn
           retention-days: 14

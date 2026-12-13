@@ -20,7 +20,6 @@ import ch.nexsol.gateway.audit.AuditEventPublisher;
 import ch.nexsol.gateway.audit.DefaultAuditEventPublisher;
 import ch.nexsol.gateway.audit.autoconfigure.AuditAutoConfiguration;
 import ch.nexsol.gateway.audit.kafka.KafkaAuditEventPublisher;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -31,10 +30,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class KafkaAuditAutoConfigurationTests {
 
-	private final ApplicationContextRunner runner = new ApplicationContextRunner()
-		.withConfiguration(AutoConfigurations.of(KafkaAutoConfiguration.class, AuditAutoConfiguration.class,
-				KafkaAuditAutoConfiguration.class))
-		.withBean(ObjectMapper.class);
+	private final ApplicationContextRunner runner = new ApplicationContextRunner().withConfiguration(AutoConfigurations
+		.of(KafkaAutoConfiguration.class, AuditAutoConfiguration.class, KafkaAuditAutoConfiguration.class));
 
 	@Test
 	void registersKafkaPublisherWhenSelected() {

@@ -1,0 +1,16 @@
+# The one service this sample uses: Redis, which holds the metrics, the service graph, the
+# audit trail and the passive-scan findings. Without it the gateway starts, and those four
+# views say Redis is unavailable.
+#   docker compose up -d
+services:
+
+  redis:
+    image: redis:8-alpine
+    container_name: gateway-full-native-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5

@@ -25,7 +25,6 @@ import java.util.concurrent.TimeUnit;
 import ch.nexsol.gateway.audit.AuditEvent;
 import ch.nexsol.gateway.audit.AuditEventPublisher;
 import ch.nexsol.gateway.audit.autoconfigure.AuditAutoConfiguration;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -61,7 +60,6 @@ class KafkaAuditOffloadTests {
 	private final ApplicationContextRunner runner = new ApplicationContextRunner()
 		.withConfiguration(AutoConfigurations.of(ConfigurationPropertiesAutoConfiguration.class,
 				KafkaAuditAutoConfiguration.class, AuditAutoConfiguration.class))
-		.withBean(ObjectMapper.class)
 		.withBean(KafkaTemplate.class, () -> this.template)
 		.withPropertyValues("spring.cloud.gateway.server.webflux.audit.provider=kafka");
 

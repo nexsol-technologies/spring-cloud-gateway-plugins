@@ -21,7 +21,6 @@ import java.util.Map;
 
 import ch.nexsol.gateway.audit.AuditEvent;
 import ch.nexsol.gateway.audit.AuditEventSerializer;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
@@ -47,7 +46,7 @@ class RedisAuditEventPublisherBacklogTests {
 	private final ReactiveStringRedisTemplate template = mock(ReactiveStringRedisTemplate.class);
 
 	private final RedisAuditEventPublisher publisher = new RedisAuditEventPublisher(this.template, "gateway-audit",
-			new AuditEventSerializer(new ObjectMapper()));
+			new AuditEventSerializer());
 
 	@Test
 	void stopsSendingOnceTooManyEventsArePending() {
@@ -88,8 +87,8 @@ class RedisAuditEventPublisherBacklogTests {
 		given(this.template.convertAndSend(anyString(), anyString())).willReturn(Mono.never());
 		RedisAuditProperties properties = new RedisAuditProperties();
 		properties.setMaxPending(2);
-		RedisAuditEventPublisher bounded = new RedisAuditEventPublisher(this.template,
-				new AuditEventSerializer(new ObjectMapper()), properties);
+		RedisAuditEventPublisher bounded = new RedisAuditEventPublisher(this.template, new AuditEventSerializer(),
+				properties);
 
 		for (int i = 0; i < 5; i++) {
 			bounded.publish(event());

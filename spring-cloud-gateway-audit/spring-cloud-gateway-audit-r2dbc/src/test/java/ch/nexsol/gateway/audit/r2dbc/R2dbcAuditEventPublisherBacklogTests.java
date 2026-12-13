@@ -21,7 +21,6 @@ import java.util.Map;
 
 import ch.nexsol.gateway.audit.AuditEvent;
 import ch.nexsol.gateway.audit.AuditEventSerializer;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
@@ -51,7 +50,7 @@ class R2dbcAuditEventPublisherBacklogTests {
 	private final DatabaseClient databaseClient = mock(DatabaseClient.class, RETURNS_DEEP_STUBS);
 
 	private final R2dbcAuditEventPublisher publisher = new R2dbcAuditEventPublisher(this.databaseClient, "audit_event",
-			new AuditEventSerializer(new ObjectMapper()));
+			new AuditEventSerializer());
 
 	@Test
 	void stopsInsertingOnceTooManyEventsArePending() {
@@ -91,8 +90,8 @@ class R2dbcAuditEventPublisherBacklogTests {
 		inserting(Mono.never());
 		R2dbcAuditProperties properties = new R2dbcAuditProperties();
 		properties.setMaxPending(2);
-		R2dbcAuditEventPublisher bounded = new R2dbcAuditEventPublisher(this.databaseClient,
-				new AuditEventSerializer(new ObjectMapper()), properties);
+		R2dbcAuditEventPublisher bounded = new R2dbcAuditEventPublisher(this.databaseClient, new AuditEventSerializer(),
+				properties);
 
 		for (int i = 0; i < 5; i++) {
 			bounded.publish(event());

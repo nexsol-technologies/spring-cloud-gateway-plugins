@@ -37,7 +37,6 @@ import ch.nexsol.gateway.pentest.core.report.ReportService;
 import ch.nexsol.gateway.pentest.core.store.FindingStore;
 import ch.nexsol.gateway.pentest.core.store.InMemoryFindingStore;
 import ch.nexsol.gateway.pentest.passive.score.RouteScoreService;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 
@@ -223,7 +222,7 @@ class GatewayMcpAutoConfigurationTests {
 
 		@Bean
 		ReportService reportService() {
-			return new ReportService(new ObjectMapper().findAndRegisterModules());
+			return new ReportService();
 		}
 
 		@Bean

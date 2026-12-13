@@ -1,9 +1,8 @@
 # gateway-full-native
 
-Every plugin that contributes ahead-of-time hints, built as a **GraalVM native image** — port
-`8223`. This is the build the hints exist for: a route argument bound reflectively, an OpenAPI
-contract parsed reflectively and a reading serialized reflectively fail here, and nowhere else,
-when their type carries no hint.
+Every plugin, built as a **GraalVM native image** — port `8223`. This is the build the hints
+exist for: a route argument bound reflectively, an OpenAPI contract parsed reflectively and a
+reading serialized reflectively fail here, and nowhere else, when their type carries no hint.
 
 ## Run it
 
@@ -13,8 +12,26 @@ distribution of `actions/setup-java`).
 ```console
 mvn -DskipTests install                     # from the repository root, once
 mvn -Pnative -DskipTests -pl spring-cloud-gateway-samples/gateway/gateway-full-native native:compile
+docker compose -f spring-cloud-gateway-samples/gateway/gateway-full-native/docker-compose.yml up -d
 ./spring-cloud-gateway-samples/gateway/gateway-full-native/target/sample-gateway-full-native
 ```
+
+Redis is the one service to run: the service graph, the metrics, the audit trail and the
+passive-scan findings are kept in it. Without it the image still starts, and the views it feeds
+say that Redis is unavailable.
+
+The conditions of a native image are evaluated when it is built: where a plugin offers several
+providers, the one set in `application.yml` is the one the image carries, and setting another at
+run time changes nothing. The others are on the classpath all the same, so their hints are
+checked by the build. This sample picks the providers that need no other service:
+
+| Plugin | Provider |
+| --- | --- |
+| Service registry | the simple discovery client of Spring Cloud Commons, holding `bookstore` — this gateway itself |
+| `routes-database` | H2 in memory |
+| `routes-configserver` | a route file this gateway serves under `/config/routes.yaml` |
+| `metrics`, `service-graph`, `audit`, `pentest` | Redis |
+| `routes-openapi` | off: it reads its contract over the network at start-up |
 
 The `native` profile runs `spring-boot:process-aot` first, which is what writes the
 reachability metadata the image is built from, and turns on the GraalVM reachability metadata
@@ -31,6 +48,12 @@ Spring 7 dropped — and the repository still ships them
 Excluding a whole entry is not an option: Logback alone needs a hundred of its members at the
 first log line. Once a repository release carries the fix, delete the three files and the three
 exclusions.
+
+The application sets `io.netty.noUnsafe=false` when it runs as an image. On Java 25 Netty 4.2
+otherwise frees its direct buffers through `Arena.ofShared()`, which an image rejects by default:
+the thread freeing one dies, and the Redis client, waiting for it, never lets the gateway stop.
+Building with `-H:+SharedArenaSupport` instead is not an option: GraalVM 25.0.4 then fails to
+compile the Kafka client.
 
 The image is not built with `--exact-reachability-metadata`, which would turn every reflective
 read of an unregistered member into an error: Spring probes classes that do not exist by design
@@ -49,12 +72,16 @@ a plugin that stops being buildable natively is caught there rather than by whoe
 | The console | http://localhost:8223/ui |
 | The routes the gateway built | http://localhost:8223/actuator/gateway/routes |
 | Health | http://localhost:8223/actuator/health |
+| A public route, served without credentials | http://localhost:8223/public/health |
+| The routes stored in H2 | http://localhost:8223/api/gateway/routes |
+| The `bookstore` contract, as the OpenAPI hub serves it | http://localhost:8223/v3/api-docs/bookstore |
+| The MCP endpoint, `POST` only | http://localhost:8223/mcp |
 | The passive-scan readings | http://localhost:8223/passive-scan/routes |
 | The scanner coverage | http://localhost:8223/passive-scan/coverage |
 
-The actuator's gateway endpoints, the metrics, the audit tail and the findings sit behind the
-sample's one user, `sample` / `sample`; the home page, the login page and the passive-scan
-readings are open.
+The actuator's gateway endpoints, the routes API, the metrics, the audit tail, the findings and
+`/mcp` sit behind the sample's one user, `sample` / `sample`; the home page, the login page, the
+passive-scan readings and the public route are open.
 
 Every route of this sample carries a filter whose arguments are bound reflectively, so a route
 list that is complete is what says the hints are complete:
@@ -73,6 +100,19 @@ a 400 — whereas a contract that could not be read is forwarded, to the closed 
 curl -s localhost:8223/passive-scan/coverage
 curl -s -o /dev/null -w '%{http_code}' -u sample:sample localhost:8223/bookstore/nope   # 400
 ```
+
+The MCP tools are the last: the gateway's own tools, and one per operation of the `bookstore`
+contract, which the hub reads through the load balancer and builds through the OpenAPI model.
+
+```console
+curl -s -u sample:sample -X POST localhost:8223/mcp -H 'Content-Type: application/json' \
+     -H 'Accept: application/json, text/event-stream' \
+     -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+The [`build-native`](../../../.github/workflows/build-native.yml) workflow runs all of these
+against the image, and a few more: a route saved through the API, an audited request read off
+the Redis channel, the console feeds read back from Redis, and a call of a `bookstore` tool.
 
 ## Profiles
 

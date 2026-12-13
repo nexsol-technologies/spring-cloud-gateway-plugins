@@ -23,11 +23,11 @@ import java.util.Map;
 
 import ch.nexsol.gateway.metrics.RouteMetric;
 import ch.nexsol.gateway.metrics.RouteMetricsSnapshot;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.data.domain.Range;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
@@ -50,7 +50,7 @@ import static org.mockito.Mockito.when;
  */
 class RedisRouteMetricsSourceTests {
 
-	private final ObjectMapper objectMapper = new ObjectMapper();
+	private final JsonMapper objectMapper = JsonMapper.builder().build();
 
 	private ReactiveStringRedisTemplate redisTemplate;
 
