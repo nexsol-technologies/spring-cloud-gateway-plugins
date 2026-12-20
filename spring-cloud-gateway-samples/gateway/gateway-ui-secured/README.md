@@ -4,8 +4,18 @@ The console of [spring-cloud-gateway-ui](../../../spring-cloud-gateway-ui/README
 own login page — port `8213`: a local user out of the box, and single sign-on through a
 Keycloak the sample brings with it.
 
-The sample declares **no security bean and no filter chain**. The plugin contributes the chain;
-the whole configuration is:
+## Run it
+
+```console
+mvn spring-boot:run
+```
+
+Open http://localhost:8213/ui: it redirects to `/ui/login`. Sign in with `superadmin` /
+`superadmin` (set `ADMIN_PASSWORD` to change it). No Keycloak, no Docker under this profile.
+
+The sample declares **no security bean and no filter chain**: the plugin contributes the chain
+from this block, plus the `security`, `oauth2-client` and `oauth2-resource-server` starters in
+the `pom.xml`:
 
 ```yaml
 spring.cloud.gateway.server.webflux.ui.security:
@@ -15,23 +25,22 @@ spring.cloud.gateway.server.webflux.ui.security:
     password: ${ADMIN_PASSWORD:superadmin}
 ```
 
-The rest is the three starters in the `pom.xml` — `security`, `oauth2-client` and
-`oauth2-resource-server` — and a profile naming the realm.
+## What to look at
 
-## Run it — the local user alone
+| Url | What it shows |
+| --- | --- |
+| http://localhost:8213/ui | The console, once signed in; the page you were heading for opens after the login |
+| http://localhost:8213/ui/login | The login page; under `keycloak`, with a **Sign in with Keycloak** button next to the form |
+| http://localhost:8213/ui/metrics/data | A console endpoint, read with a Bearer token under `keycloak` |
+| http://localhost:8380 | Keycloak, `admin` / `admin`, under `keycloak` |
 
-```console
-mvn spring-boot:run
-```
+[gateway-full](../gateway-full/README.md) is the same console with every plugin present;
+[gateway-secured](../gateway-secured/README.md) secures the *traffic* the gateway routes rather
+than the console.
 
-Open http://localhost:8213/ui: it redirects to `/ui/login`. Sign in with
-`superadmin` / `superadmin` (set `ADMIN_PASSWORD` to change it) and the shell opens on the page
-you were heading for. The side menu then shows who is signed in, with the button that ends the
-session next to the theme switch.
+## Profiles
 
-Nothing else is running under this profile: no Keycloak, no Docker.
-
-## Run it — with Keycloak
+### keycloak
 
 ```console
 docker compose up -d
@@ -39,10 +48,10 @@ mvn spring-boot:run -Dspring-boot.run.profiles=keycloak
 ```
 
 The compose file starts Keycloak on `8380` and imports
-[keycloak/gateway-realm.json](keycloak/gateway-realm.json) at start-up. The realm lives in
-the container only, so `docker compose down` puts everything back the way it was.
-
-What the realm holds:
+[keycloak/gateway-realm.json](keycloak/gateway-realm.json); the realm lives in the container
+only, so `docker compose down` resets it. `issuer-uri` makes the gateway fetch the realm's
+OpenID configuration at start-up, so this profile does not start without Keycloak; the default
+one does.
 
 | | |
 | --- | --- |
@@ -50,23 +59,15 @@ What the realm holds:
 | Client | `gateway-console`, confidential, secret `gateway-console-secret` |
 | Redirect URI | `http://localhost:8213/login/oauth2/code/keycloak` |
 | `operator` / `operator` | holds `ADMIN` — reaches the console |
-| `visitor` / `visitor` | holds `READER` — signs in, then gets a `403` |
-| Keycloak admin | `admin` / `admin` on http://localhost:8380 |
+| `visitor` / `visitor` | holds `READER` — signs in, then is turned away |
 
-Signing out goes through Keycloak's end-session endpoint, so the realm session ends with the
-console one and the next sign-in asks for credentials again — which is what lets you
-try `operator` and `visitor` one after the other. The realm registers
-`http://localhost:8213/ui/login*` as a valid post-logout destination for that to be
+Both ways in stay offered: the local user remains the way in when the provider is unreachable.
+Signing out goes through Keycloak's end-session endpoint, so the next sign-in asks for
+credentials again and `operator` and `visitor` can be tried one after the other; the realm
+registers `http://localhost:8213/ui/login*` as a valid post-logout destination for that to be
 accepted.
 
-The login page now shows a **Sign in with Keycloak** button next to the credentials form.
-Both ways in are offered at once, which is the point: operators go through the provider, and
-the local user stays as the way in when the provider is unreachable.
-
-Signing in as `visitor` is worth doing once: the exchange with Keycloak succeeds and the
-console still turns them away, because the profile narrows it to the principals holding
-`ADMIN`. They land on a page saying so, with the button that ends the session — not on
-a bare `403`, which would leave them signed in with no way out and no way in:
+The profile narrows the console to the principals holding `ADMIN`:
 
 ```yaml
 spring.cloud.gateway.server.webflux.ui.security:
@@ -74,14 +75,13 @@ spring.cloud.gateway.server.webflux.ui.security:
   required-roles: [ADMIN]
 ```
 
-`roles-claim` is a dotted path into the claim set. The imported realm carries a **realm
-roles** mapper writing them to `realm_access.roles` in the identity token as well as in the
-access token, so a session and a Bearer token are matched on the same rule.
+`visitor` completes the exchange with Keycloak and lands on a page saying they lack the role,
+with the button that ends the session. `roles-claim` is a dotted path into the claim set; the
+realm's **realm roles** mapper writes `realm_access.roles` into the identity token as well as
+the access token, so a session and a Bearer token are matched on the same rule.
 
-## Calling the console with a token
-
-The `keycloak` profile also turns the endpoints of the console into a resource server, so a
-script reads them without a browser session:
+The profile also makes the console endpoints a resource server, so a script reads them without
+a browser session:
 
 ```console
 TOKEN=$(curl -s -d grant_type=password -d client_id=gateway-console \
@@ -91,19 +91,5 @@ TOKEN=$(curl -s -d grant_type=password -d client_id=gateway-console \
 curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8213/ui/metrics/data
 ```
 
-Without a token that same call answers `401` with `WWW-Authenticate: Bearer` rather than the
-HTML login page.
-
-## Why the provider sits in a profile
-
-`issuer-uri` makes the gateway fetch the OpenID configuration of the realm at start-up. In
-`application.yml` that would make the sample — and its tests — refuse to start
-unless Keycloak is up. In a profile, the default sample stays runnable on its own.
-
-## What it does not show
-
-This sample runs only the UI plugin, so the menu has no **Database routes** and no **Audit**
-entry. The [gateway-full](../gateway-full/README.md) sample is the same shell with every
-plugin present; [gateway-secured](../gateway-secured/README.md) is the other half of the
-picture — securing the *traffic* the gateway routes rather than the console that
-watches it.
+Without a token that call answers `401` with `WWW-Authenticate: Bearer` rather than the login
+page.

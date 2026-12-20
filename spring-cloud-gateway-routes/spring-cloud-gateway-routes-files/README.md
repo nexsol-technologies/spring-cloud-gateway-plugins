@@ -38,7 +38,8 @@ spring.cloud.gateway.server.webflux.routes-files:
 
 The file mirrors the standard `spring.cloud.gateway.server.webflux` route configuration:
 either a top-level array of routes, or an object with a `routes` array. Predicates and
-filters accept both the shorthand string form and the object form.
+filters accept both the shorthand string form and the object form. A file ending in `.yml` or
+`.yaml` is read as YAML, any other as JSON.
 
 ```yaml
 routes:
@@ -65,8 +66,8 @@ routes:
 Besides `watch`, the routes are reloaded on `/actuator/refresh` and `/actuator/busrefresh` —
 see [Refreshing routes](../README.md#refreshing-routes).
 
-`watch` reacts to the route files alone — the ones the locations resolve to, a file created
-later included. Anything else written in the same directory reloads nothing.
+`watch` reacts to the files the locations resolve to, a file created later included; anything
+else written in the same directory reloads nothing.
 
 ## Native image
 

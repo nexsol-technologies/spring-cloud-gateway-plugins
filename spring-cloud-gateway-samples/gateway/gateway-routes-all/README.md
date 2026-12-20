@@ -1,12 +1,10 @@
 # gateway-routes-all
 
-**A combination** — port `8210`: every route source of
-[spring-cloud-gateway-routes](../../../spring-cloud-gateway-routes/README.md) at once —
-properties, files, database, Config Server and an OpenAPI contract — aggregated into a single
-route locator.
-
-This is the sample that answers *what happens when several sources declare routes together*.
-For one source on its own, see [gateway-routes-files](../gateway-routes-files/README.md).
+Exercises every route source of
+[spring-cloud-gateway-routes](../../../spring-cloud-gateway-routes/README.md) at once — port
+`8210`: properties, files, database, Config Server and an OpenAPI contract, plus
+`routes-security`. For one source on its own, see
+[gateway-routes-files](../gateway-routes-files/README.md).
 
 ## Run it
 
@@ -14,11 +12,11 @@ For one source on its own, see [gateway-routes-files](../gateway-routes-files/RE
 mvn spring-boot:run
 ```
 
-The database source runs on an in-memory H2, so the default profile needs nothing. The
-OpenAPI source fetches the petstore contract, so an internet connection is needed for those
-routes to appear.
+The database source runs on an in-memory H2, so the default profile needs no infrastructure.
+The OpenAPI source fetches the petstore contract, so its routes need an internet connection;
+`files_public` points at the `service-a` sample on `:8080`.
 
-## The five sources
+## What to look at
 
 | Source | Route | Url |
 | --- | --- | --- |
@@ -26,21 +24,21 @@ routes to appear.
 | Files | `files_private`, `files_public` | http://localhost:8210/files-private/get |
 | Database | whatever you create | http://localhost:8210/ui/routes/db |
 | OpenAPI contract | `petstore_*`, one per operation | http://localhost:8210/petstore/pet/1 |
-| Config Server | `configserver_orders_route`, `configserver_billing_route` | see below |
+| Config Server | `configserver_orders_route`, `configserver_billing_route` | under the [`configserver` profile](#configserver) |
 
-Open http://localhost:8210/ui/routes: **the source column is the point of this sample**. Each
-locator is queried individually, so every route is attributed to what it was read from, and a
-route id declared by more than one source is badged as a duplicate — both definitions do
-reach the route table, and the lowest order is matched first.
+Open http://localhost:8210/ui/routes: **the source column is the point of this sample** —
+every route attributed to what it was read from, and a route id declared by more than one
+source badged as a duplicate (see
+[Combining sources](../../../spring-cloud-gateway-routes/README.md#combining-sources)).
 
-## Public routes
+### Public routes
 
-The gateway authenticates everything it routes (`user:user`), *except* the routes that
-declare themselves public.
-[spring-cloud-gateway-routes-security](../../../spring-cloud-gateway-routes/spring-cloud-gateway-routes-security/README.md)
-replays the route predicates ahead of Spring Security — which normally runs before the route
-is known — resolves the target route, and serves the request with a permissive chain when the
-route is flagged.
+The gateway authenticates everything it routes (`user:user`), *except* the routes flagged
+public — see
+[spring-cloud-gateway-routes-security](../../../spring-cloud-gateway-routes/spring-cloud-gateway-routes-security/README.md).
+Here, `files_public` carries `metadata.public: true` in
+[`files-routes.yaml`](src/main/resources/gateway-routes/files-routes.yaml), and the petstore
+routes carry it through `sources[].metadata.public: true`.
 
 ```console
 $ curl http://localhost:8210/files-private/get -o /dev/null -w '%{http_code}\n'
@@ -49,26 +47,24 @@ $ curl http://localhost:8210/files-public/sample -o /dev/null -w '%{http_code}\n
 200
 ```
 
-The flag is one line of metadata, and it works whatever the source declared it:
+### Routes in the database
 
-- files — `metadata.public: true`, see [`files-routes.yaml`](src/main/resources/gateway-routes/files-routes.yaml);
-- OpenAPI — `sources[].metadata.public: true`, which is why the petstore routes are open;
-- database — tick **Public route** in the UI, or set the `public_route` column.
-
-## Managing routes in the database
-
-Open http://localhost:8210/ui/routes/db, create a route, and it takes effect immediately —
-the database source reads on demand and the plugin publishes the rebuild event itself. The
+Open http://localhost:8210/ui/routes/db, create a route, and it takes effect immediately. The
 same routes are available as JSON under `/api/gateway/routes`.
 
-To run it on PostgreSQL instead of H2:
+## Profiles
+
+### `pgsql`
+
+The database source on the PostgreSQL of [`docker-compose.yml`](docker-compose.yml)
+(`localhost:15432`, database `gateway_routes`, `gateway`/`gateway`) instead of H2:
 
 ```console
 docker compose up -d
 mvn spring-boot:run -Dspring-boot.run.profiles=pgsql
 ```
 
-## Config Server
+### `configserver`
 
 ```console
 # from spring-cloud-gateway-samples/config-server
@@ -77,7 +73,7 @@ mvn spring-boot:run
 mvn spring-boot:run -Dspring-boot.run.profiles=configserver
 ```
 
-Two more routes appear, read from the files the Config Server serves:
+Two more routes appear, read from the files the Config Server on `:8888` serves:
 http://localhost:8210/cs-orders/get and http://localhost:8210/cs-billing/get.
 
 Change a file under `config-server/src/main/resources/config-repo/` and either wait for the

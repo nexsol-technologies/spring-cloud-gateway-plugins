@@ -1,6 +1,7 @@
 # spring-cloud-gateway-filters
 
-Custom gateway and web filters.
+Custom gateway and web filters. The per-route filters are registered as soon as the module is on
+the classpath; `CorrelationId` is on by default, `IdentityPropagation` is opt-in.
 
 | Filter | Kind | What it does |
 | --- | --- | --- |
@@ -23,9 +24,9 @@ Custom gateway and web filters.
 
 ## Authorization
 
-Checks the Spring Security `GrantedAuthority` entries of the authenticated principal against
-the authorities the route requires. Holding **any one** of them is enough, and each is matched
-as it is spelled — the `ROLE_` prefix included.
+Checks the `GrantedAuthority` entries of the authenticated principal against the authorities the
+route requires. Holding **any one** of them is enough, and each is compared as it is spelled —
+an account built with `roles("READ")` holds `ROLE_READ`, not `READ`.
 
 ```yaml
 spring.cloud.gateway.server.webflux.routes:
@@ -41,14 +42,17 @@ spring.cloud.gateway.server.webflux.routes:
       #     authorities: [READ, WRITE]
 ```
 
-The filter fails closed: no authenticated principal is `401`, a principal holding none of the
-authorities is `403`. It never relies on an upstream security filter chain to stop anonymous
-traffic on its behalf.
+| Argument | Default | What it does |
+| --- | --- | --- |
+| `authorities` | — | Authorities granting the route; required, at least one |
+
+It fails closed: no principal is `401`, a principal holding none of the authorities is `403`. It
+does not rely on a security chain upstream to stop anonymous traffic.
 
 ## ConvertHttpMethod
 
-Rewrites the HTTP method of the forwarded request — a `GET` received by the gateway reaching
-the backend as a `POST`.
+Rewrites the HTTP method of the forwarded request — a `GET` received by the gateway reaches the
+backend as a `POST`.
 
 ```yaml
 spring.cloud.gateway.server.webflux.routes:
@@ -61,11 +65,15 @@ spring.cloud.gateway.server.webflux.routes:
       - ConvertHttpMethod=POST
 ```
 
+| Argument | Default | What it does |
+| --- | --- | --- |
+| `replacement` | — | The method sent to the backend; required, an HTTP method name |
+
 ## Maintenance
 
-Takes a route out of service for the duration of a maintenance window. While the window is
-open the route is not forwarded at all: the gateway answers on its own with the configured
-status and a JSON body a front end can display.
+Takes a route out of service for a maintenance window. While the window is open the request is
+not forwarded: the gateway answers with the configured status and a JSON body. Before it opens,
+an optional notice announces it in response headers.
 
 ```yaml
 spring.cloud.gateway.server.webflux.routes:
@@ -92,18 +100,25 @@ spring.cloud.gateway.server.webflux.routes:
 | --- | --- | --- |
 | `message` | `This service is temporarily unavailable for maintenance.` | The text the body carries, and the notice announces; at most 512 characters |
 | `start` | — | When the window opens, inclusive; unset means it is already open |
-| `end` | — | When the window closes, exclusive; unset means it lasts until the configuration says otherwise |
-| `notice` | — | How long before `start` the maintenance is announced; unset announces nothing |
+| `end` | — | When the window closes, exclusive; unset means it lasts until the configuration changes |
+| `notice` | — | How long before `start` the maintenance is announced (`3d`, `72h`, `PT72H`); unset announces nothing |
 | `status` | `593` | The status answered while the window is open, from 400 to 599 |
 | `allowed-authorities` | `[]` | Authorities lifting the maintenance for their holder; holding any one is enough |
 | `allowed-claims` | `[]` | Claims lifting the maintenance for their holder |
-| `allowed-claims-match` | `ANY` | How the claims are combined: `ANY` for a caller satisfying one of them, `ALL` for every one |
+| `allowed-claims-match` | `ANY` | `ANY`: one of the claims is enough; `ALL`: every one is required |
 | `allowed-claims[].json-path` | — | JSON path locating the claim in the token |
 | `allowed-claims[].values` | — | Values that claim may hold |
-| `allowed-claims[].match` | `ANY` | How the values of that claim are combined: `ANY` for one of them, `ALL` for every one |
+| `allowed-claims[].match` | `ANY` | `ANY`: one of the values is enough; `ALL`: every one is required |
 
-The whole thing is optional: `- Maintenance` on its own closes the route to everyone, right
-away and until the route is changed back.
+`- Maintenance` with no argument closes the route to everyone, right away, until the route is
+changed back.
+
+### The window
+
+`start` and `end` are ISO-8601 date-times **carrying their offset** (`2025-09-01T22:00:00Z`,
+`2025-09-02T00:00:00+02:00`) and are compared as instants. A value without an offset, a window
+ending before it starts, a `notice` without a `start`, a `notice` that is not positive or a
+message past 512 characters is rejected when the route is built.
 
 ### The response
 
@@ -119,112 +134,59 @@ retry-after: Mon, 02 Sep 2126 00:00:00 GMT
 }
 ```
 
-Both bounds are rendered as they were written, offset included, and are `null` when unset.
-`Retry-After` carries the end of the window, which is exclusive and therefore the first
-moment a retry can succeed. A window with no end carries no header at all: any value there
-would be a return date the gateway invented.
-
-`593` is not a status HTTP defines, which is the point &mdash; it separates a planned
-outage from the `503` an overloaded or unreachable backend produces. Any status from 400 to
-599 is accepted.
+Both bounds are rendered as written, offset included, and `null` when unset. `Retry-After`
+carries the end of the window; a window with no end carries none. `593` is not a status HTTP
+defines, which is what separates a planned outage from the `503` of an overloaded or unreachable
+backend; Netty has no reason phrase for it, so the body is what a front end reads.
 
 ### Announcing it in advance
 
-`notice` announces the maintenance for a duration before it begins — `3d`, `72h` or `PT72H`,
-the way Spring reads a duration anywhere else. Throughout that period **the route is served
-exactly as it always was**: same status, same payload, the request forwarded untouched. The
-announcement rides along in response headers, which is the one channel that informs without
-altering what the caller asked for.
+Throughout the `notice` period **the route is served exactly as usual** — status, payload and
+forwarded request untouched — and the response carries the window in headers. The notice stops
+where the window opens.
 
 ```console
 HTTP/1.1 200 OK
-content-type: application/json
 sunset: Sun, 01 Sep 2126 22:00:00 GMT
 x-maintenance-start: 2126-09-01T22:00:00Z
 x-maintenance-end: 2126-09-02T02:00:00+02:00
 x-maintenance-message: The%20shop%20is%20closed%20until%204am.
-
-{ ... the answer of the route, untouched ... }
 ```
 
 | Header | What it carries |
 | --- | --- |
 | `Sunset` | The start of the window as an HTTP-date, per RFC 8594 |
-| `x-maintenance-start` | The start, as it was written |
-| `x-maintenance-end` | The end, as it was written; absent when the window has none |
+| `x-maintenance-start` | The start, as written |
+| `x-maintenance-end` | The end, as written; absent when the window has none |
 | `x-maintenance-message` | The message, percent-encoded UTF-8 |
 
-> **The message is percent-encoded.** A header value is US-ASCII, so a message carrying an
-> accent would reach the browser mangled. One call reads it back:
+The message is percent-encoded because a header value is US-ASCII; only the RFC 3986 unreserved
+set (`A-Za-z0-9-._~`) survives unencoded, so a newline, a colon or a quote in the message cannot
+end the header and start another. The 512-character cap keeps it inside the header block a client
+reads (8 KB for Netty), percent encoding costing up to twelve characters per character.
+
+> **Insert the message as text, never as markup.** Neither the body nor the header strips
+> anything, and with [routes-database](../spring-cloud-gateway-routes/spring-cloud-gateway-routes-database/README.md)
+> a route, and its message, is editable from the console:
 > ```js
-> decodeURIComponent(response.headers.get('x-maintenance-message'))
+> banner.textContent = decodeURIComponent(response.headers.get('x-maintenance-message'));
+> // not banner.innerHTML
 > ```
-
-Encoding leaves only the unreserved set of RFC 3986 — `A-Za-z0-9-._~` and the percent sign —
-so **nothing a message contains can end the header and start another one**: a newline, a
-colon or a quote in the YAML travels as `%0A`, `%3A`, `%22`. The same holds of the body,
-which is rendered as JSON rather than concatenated.
-
-The message is capped at 512 characters for the same channel: a client reads a bounded header
-block, 8 KB for Netty, and percent encoding costs up to twelve characters per character. A
-message past the cap is rejected when the route is built, rather than costing the caller the
-whole response on the day the maintenance is announced.
-
-### Displaying the message
-
-**Insert it as text, never as markup.** Neither channel strips anything — a message is
-delivered exactly as it was configured, markup and all, because the gateway has no idea what
-it will be rendered into:
-
-```js
-banner.textContent = decodeURIComponent(response.headers.get('x-maintenance-message'));
-// not banner.innerHTML — the message is content, not markup
-```
-
-That matters wherever the route definitions are not written by the same people who own the
-front end: with [routes-database](../spring-cloud-gateway-routes/spring-cloud-gateway-routes-database/README.md)
-a route, and its message, is editable from the console.
-
-A notice counts back from `start` and is rejected without one: there would be no moment to
-count back from. It stops where the window opens, since from there the route answers the
-maintenance itself.
-
-### The window
-
-`start` and `end` are ISO-8601 date and time values **carrying their offset**:
-`2025-09-01T22:00:00Z` or `2025-09-02T00:00:00+02:00`. A value without one is rejected when
-the route is built &mdash; a gateway and its operator rarely sit in the same zone, and a
-window opening at a local time nobody named is a window opening an hour off.
-
-The bounds are compared as instants, so the two forms above are the same moment. `start` is
-inclusive, `end` exclusive, and either can be left out: no `start` is a maintenance already
-on, no `end` one that lasts until the configuration says otherwise.
 
 ### Letting a population through
 
-An authority or a claim lifts the maintenance for whoever holds it, and holding any one of
-the configured authorities is enough. The claims are combined by `allowed-claims-match`, so
-a population defined by several claims at once is `ALL`, and one defined by any of them
-`ANY`; the same choice applies inside a single claim through its own `match`. An authority
-and a claim are never required together: satisfying either is enough.
+An authority or a claim lifts the maintenance for whoever holds it; satisfying either is enough.
+A claim value is matched against what its JSON path resolves to — a list, a list of lists for a
+path carrying a wildcard, or a scalar compared as it prints (`maintenance_bypass: true` matches
+the value `true`). A claim holding a single string is matched whole **and** token by token,
+splitting on commas and whitespace, so the space-separated `scope` claim works.
 
-A claim value is matched against what its JSON path resolves to &mdash; a list of roles, a
-list of lists for a path carrying a wildcard, or a scalar compared as it prints, so
-`maintenance_bypass: true` is matched by the value `true`. A claim holding a single string
-is matched whole **and** token by token, splitting on commas and whitespace: the standard
-`scope` claim is space separated, vendors write role lists with commas, and a claim naming
-one value that contains a space still matches it.
-
-> **The exemption is only as good as the filter chain in front of it.** The claims read
-> here are those of the token Spring Security authenticated upstream, whose signature,
-> expiry and issuer have therefore already been verified. The filter never reads the
-> `Authorization` header itself, so a route exempting on claims has to sit behind a
-> resource server filter chain &mdash; without one no request carries a principal, and the
-> maintenance applies to everyone.
+> **The exemption is only as good as the chain in front of it.** The claims read are those of the
+> token Spring Security authenticated upstream; the filter never reads the `Authorization` header.
+> Without a resource server chain no request carries a principal, and the maintenance applies to
+> everyone.
 
 ### Putting the whole gateway in maintenance
-
-`default-filters` applies to every route the gateway serves:
 
 ```yaml
 spring.cloud.gateway.server.webflux.default-filters:
@@ -234,14 +196,13 @@ spring.cloud.gateway.server.webflux.default-filters:
       allowed-authorities: [ROLE_ADMIN]
 ```
 
-Declare it **first** among the filters of a route: filters run in the order they are
-written, so anything declared before it still runs on a request the maintenance is about to
-refuse.
+On a single route, declare it **first** among the filters: anything declared before it still runs
+on a request the maintenance is about to refuse.
 
 ## Recaptcha
 
-Verifies a CAPTCHA score against Google's reCAPTCHA — a layer of protection for the APIs
-exposed without authentication.
+Verifies a CAPTCHA token against Google's reCAPTCHA before forwarding — a layer of protection for
+APIs exposed without authentication.
 
 ```yaml
 spring.cloud.gateway.server.webflux.routes:
@@ -263,35 +224,28 @@ spring.cloud.gateway.server.webflux.routes:
 
 | Argument | Default | What it does |
 | --- | --- | --- |
-| `verify-url` | — | The reCAPTCHA verification endpoint |
-| `secret-key` | — | The secret key issued by Google reCAPTCHA |
+| `verify-url` | — | The reCAPTCHA verification endpoint; required |
+| `secret-key` | — | The secret key issued by Google; required |
 | `version` | `V3` | `V2` or `V3` |
 | `recaptcha-http-header` | `recaptcha` | Header carrying the token |
-| `score` | `50` | Minimal score to accept, 0 to 100; v3 only |
+| `score` | `50` | Minimal score to accept, 0 to 100, compared with the provider's 0.0–1.0; v3 only |
 | `action` | — | The v3 action the token must have been solved for |
 | `hostnames` | — | Host names the challenge may have been solved on |
 
-`score` applies to v3 only, where the provider answers between 0.0 and 1.0. The default of
-`50` is Google's recommended starting point — legitimate traffic commonly scores 0.7 to 0.9,
-so a stricter threshold turns real users away. In v2 the answer carries no score.
+> **Set `action` and `hostnames`.** Google verifies the token, not its origin. Without `action`, a
+> v3 token solved on a harmless action of the site is replayable against this route; without
+> `hostnames`, a token solved on any other site registered under the same secret is accepted.
+> Unset, each check is not made. Both need the `args` form: the shorthand is positional and does
+> not reach them.
 
-> **Set `action` and `hostnames`.** Google verifies the token, not its origin. Without
-> `action`, a v3 token solved on a harmless action of the site — a page view, a search — is
-> replayable against the route this filter protects; without `hostnames`, a token solved on
-> any other site registered under the same secret is accepted here. Left unset, each check is
-> simply not made. Both need the `args` form above: the inline shorthand is positional.
+**Everything that is not a pass is a `403`**: no token, a token the provider rejected, a score
+below the threshold, an unreachable or failing endpoint (10 s timeout), an unreadable answer. The
+reason is logged, never handed to the caller.
 
-**Everything that is not a pass is a 403.** No token, a token the provider rejected, a score
-below the threshold, an unreachable or failing verification endpoint, an unreadable answer —
-all deny with `403`, and the reason is logged rather than handed to the caller. The status of
-the verification endpoint is never relayed: a misconfigured secret key is not the caller's
-problem to see.
-
-Calls go through a `recaptchaWebClient` bean of the plugin's own, never through the
-application's `WebClient` — which may carry a base URL, the application's credentials or be
-`@LoadBalanced`, none of which belong on a call to Google. It is derived from the application
-`WebClient.Builder` when there is one, so codecs and customizers still apply. For a proxy,
-mTLS or a custom timeout, declare the bean yourself:
+Calls go through a `recaptchaWebClient` bean of the plugin's own, built from the application
+`WebClient.Builder` when there is one, never through the application's `WebClient` (which may
+carry a base URL, credentials or `@LoadBalanced`). For a proxy, mTLS or a custom timeout, declare
+the bean yourself:
 
 ```java
 @Bean
@@ -302,20 +256,16 @@ WebClient recaptchaWebClient(WebClient.Builder builder) {
 
 ## IdentityPropagation
 
-Writes the identity behind a request onto the request the gateway forwards, as two sets of
-headers: who is calling now, and who started the chain.
+Writes the identity behind a request onto the request the gateway forwards: who is calling now
+(`current`), and who started the chain (`origin`). When a service calls another through the
+gateway with a token of its own, the `origin` headers still name the first caller.
 
-Where a service reaches another one through the gateway, it presents a token of its own — so
-the token of a given hop only ever names the last caller. The `origin` headers carry the
-identity the chain started from, all the way down, which is what a downstream service needs to
-log, audit or authorise against a caller it never sees.
+All properties are under `spring.cloud.gateway.server.webflux.identity-propagation`.
 
 ```yaml
 spring.cloud.gateway.server.webflux.identity-propagation:
-  # Off by default: it rewrites headers on every routed request.
-  enabled: true
-  # Clients whose origin headers are believed. Empty means none.
-  internal-clients: [service-a, service-b]
+  enabled: true                           # off by default: it rewrites headers on every routed request
+  internal-clients: [service-a, service-b] # clients whose origin headers are believed
 ```
 
 | Property | Default | What it does |
@@ -325,24 +275,21 @@ spring.cloud.gateway.server.webflux.identity-propagation:
 | `...identity-propagation.current.issuer` / `.client` / `.user` | `x-issuerid` / `x-clientid` / `x-userid` | Headers naming the caller of this hop |
 | `...identity-propagation.origin.issuer` / `.client` / `.user` | `x-origin-issuerid` / `x-origin-clientid` / `x-origin-userid` | Headers naming the identity the chain started from |
 
-The client is read from `azp`, then `client_id`; the user from `preferred_username`, then
-`sub` — the same precedence the audit plugin uses.
+The values come from the JWT Spring Security authenticated: the issuer from `iss`, the client from
+`azp` then `client_id`, the user from `preferred_username` then `sub` — the precedence the audit
+plugin uses.
 
-> **The origin is only believed from a declared internal client.** These are headers, and
-> anyone calling the gateway from outside can send them. Every header the filter owns is
-> removed from the incoming request and written again from the validated token; the one
-> exception is a caller whose client id is listed in `internal-clients`, whose origin headers
-> were put there by the gateway on an earlier hop.
+> **The origin is only believed from a declared internal client.** Anyone can send these headers.
+> Every header the filter owns is removed from the incoming request and written again from the
+> validated token, except the origin headers of a caller listed in `internal-clients`.
 
-An internal client carrying no origin is the start of a chain of its own — a scheduled job
-calling another service is nobody's second hop — so it *becomes* the origin. A request with no
-token has no identity to propagate: the headers are removed and nothing is written back.
+An internal client carrying no origin becomes the origin itself. A request with no token gets
+the headers removed and nothing written back.
 
 ### Reaching the logs and traces of the services downstream
 
-The gateway sets plain HTTP headers, so they arrive whatever the tracing setup. A service that
-declares them as baggage gets them in its trace context and its log MDC for free — **this
-belongs in the configuration of the services, not of the gateway**:
+A service that declares the headers as baggage gets them in its trace context and log MDC. **This
+belongs in the configuration of the services, not of the gateway:**
 
 ```yaml
 # in service-a, service-b, … — NOT in the gateway
@@ -351,33 +298,30 @@ management.tracing.baggage:
   correlation.fields: [x-origin-clientid, x-origin-userid]
 ```
 
-> **Declaring these fields as `remote-fields` on the gateway undoes the filter.** A remote
-> baggage field is extracted from the incoming request into the trace context, then injected
-> into the outgoing one *after* every gateway filter has run — so the header this filter
-> stripped and rewrote would be overwritten by the forged one on the way out.
+> **Declaring these fields as `remote-fields` on the gateway undoes the filter.** A remote baggage
+> field is extracted from the incoming request and injected into the outgoing one *after* every
+> gateway filter has run, so the forged header would overwrite the rewritten one on the way out.
 
-How a remote field travels depends on the bridge: Brave sends one header per field, which is
-what the gateway writes; the OpenTelemetry bridge uses the single W3C `baggage` header
-instead, and a service behind an OTel chain has to read the headers itself.
-
-Beware `tag-fields`: it puts a baggage field on every span as a tag, and a field carrying the
-user is unbounded — fine for a trace store, fatal for anything deriving metrics from span tags.
+Brave sends one header per field, which is what the gateway writes; the OpenTelemetry bridge uses
+the single W3C `baggage` header instead, so a service behind an OTel chain has to read the headers
+itself. Avoid `tag-fields` for the user: it tags every span with an unbounded value, fatal for
+anything deriving metrics from span tags.
 
 ## CorrelationId
 
-Adds an `x-correlation-id` header to the response, carrying the `traceId` of the current
-Micrometer Tracing observation.
+Adds an `x-correlation-id` header to every response the gateway answers, carrying the `traceId`
+of the current Micrometer Tracing observation. No trace id, no header.
 
-```yaml
-spring.cloud.gateway.server.webflux.webfilter.correlation-id.enabled: true
-```
+| Property | Default | What it does |
+| --- | --- | --- |
+| `spring.cloud.gateway.server.webflux.webfilter.correlation-id.enabled` | `true` | Registers the web filter |
 
 ### Wiring a real tracer
 
-The filter reads the current observation, so it needs `spring-boot-starter-actuator` and a
+The filter needs `spring-boot-starter-actuator` and a
 [tracer implementation](https://docs.spring.io/spring-boot/reference/actuator/tracing.html).
-**Since Spring Boot 4 the bridge alone is not enough**: the auto-configuration wiring it moved
-into a module of its own, which has to be declared too.
+**Since Spring Boot 4 the bridge alone is not enough**: its auto-configuration lives in a module
+of its own, which has to be declared too.
 
 ```xml
 <!-- Brave -->
@@ -402,15 +346,13 @@ into a module of its own, which has to be declared too.
 ```
 
 Both pairs are version-managed by the Spring Boot BOM. `spring-boot-starter-opentelemetry`
-bundles the OpenTelemetry pair and adds the OTLP exporter; it then tries to reach a collector
-on `localhost:4318`, so set `management.tracing.export.enabled: false` until one is running.
+bundles the OpenTelemetry pair and adds the OTLP exporter, which then tries to reach a collector
+on `localhost:4318`: set `management.tracing.export.enabled: false` until one is running.
 
-**Declaring the bridge without its auto-configuration module fails silently.** No bean creates
-a `Tracer`, so `NoopTracerAutoConfiguration` supplies `Tracer.NOOP`, every observation carries
-`Span.NOOP`, and `span.context().traceId()` is the empty string. The filter finds nothing to
-write and adds no header — no warning, no error. The same empty trace id shows up in the log
-MDC and in the `trace.*` attributes of the
-[audit plugin](../spring-cloud-gateway-audit/spring-cloud-gateway-audit-core/README.md).
+**The bridge without its auto-configuration module fails silently.** `NoopTracerAutoConfiguration`
+supplies `Tracer.NOOP`, every trace id is the empty string, and the filter adds no header — no
+warning, no error. The same empty trace id shows up in the log MDC and in the `trace.*` attributes
+of the [audit plugin](../spring-cloud-gateway-audit/spring-cloud-gateway-audit-core/README.md).
 
 ## Sample
 

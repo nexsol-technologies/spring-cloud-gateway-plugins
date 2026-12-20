@@ -17,14 +17,14 @@
 
 
 Drop-in plugins for a Spring Cloud Gateway (WebFlux) application: route sources, security
-filters, auditing, observability, OWASP analysis of the live traffic, and a web console that
-lights up a view per plugin present on the classpath. Each one is activated by configuration
-alone.
+filters, auditing, observability, OWASP analysis of the live traffic, an MCP server, and a web
+console that lights up a view per plugin present on the classpath. Each one is activated by
+configuration alone.
 
-The console runs live in your browser at
+The console runs live, on invented traffic, at
 [nexsol-technologies.github.io/spring-cloud-gateway-plugins](https://nexsol-technologies.github.io/spring-cloud-gateway-plugins/),
-on invented traffic, and these READMEs are published with search and
-navigation at [nexsol-technologies.github.io/spring-cloud-gateway-plugins/docs](https://nexsol-technologies.github.io/spring-cloud-gateway-plugins/docs/).
+and these READMEs are published with search at
+[nexsol-technologies.github.io/spring-cloud-gateway-plugins/docs](https://nexsol-technologies.github.io/spring-cloud-gateway-plugins/docs/).
 
 ```xml
 <dependency>
@@ -38,7 +38,7 @@ navigation at [nexsol-technologies.github.io/spring-cloud-gateway-plugins/docs](
 
 | Plugin | What it does |
 | --- | --- |
-| [ui](spring-cloud-gateway-ui/README.md) | A web console under `/ui`: the resolved routes and the source each came from, a route tester, a traffic chart, the health of every instance, a service graph, a live audit tail, and the OWASP findings with a security score per route. Also where the HTTP endpoints of the other plugins are governed |
+| [ui](spring-cloud-gateway-ui/README.md) | A web console under `/ui`: the routes and the source each came from, a route tester, traffic, instance health, the service graph, a live audit tail, the OWASP findings and a security score per route. Also where the HTTP endpoints of the other plugins are secured |
 | [routes](spring-cloud-gateway-routes/README.md) | Route definitions from pluggable sources aggregated into one locator: a database (with a management view), JSON/YAML files, a Config Server, OpenAPI contracts |
 | [filters](spring-cloud-gateway-filters/README.md) | `Authorization`, `ConvertHttpMethod`, `CorrelationId`, `IdentityPropagation`, `Maintenance` and `Recaptcha` |
 | [oauth2](spring-cloud-gateway-oauth2/README.md) | Multi-tenant authentication, JWT validation, Basic-to-Bearer exchange, and the `AuthorizationToken` filter validating an access token per route |
@@ -47,21 +47,21 @@ navigation at [nexsol-technologies.github.io/spring-cloud-gateway-plugins/docs](
 | [service-graph](spring-cloud-gateway-service-graph/README.md) | Who calls what: one counter per routed exchange, from the client a token was issued to towards the service a route targets. Read back locally, from Redis, from Prometheus, or from the graph Tempo derives from spans |
 | [openapi-validation](spring-cloud-gateway-openapi-validation/README.md) | Holds the requests and responses of a route against an OpenAPI contract, each direction enforced or reported on separately, every outcome counted and audited |
 | [pentest](spring-cloud-gateway-pentest/README.md) | Passively analyses the live traffic for OWASP issues — missing security headers, permissive CORS, weak JWTs, secrets in the URL, verbose errors — raising findings without sending any traffic of its own |
-| [mcp](spring-cloud-gateway-mcp/README.md) | An MCP server an agent reads the gateway through — the routes and their sources, the traffic per route, the OWASP findings and the security score per route — and, with the hub module, every API the OpenAPI hub documents as tools, called through the gateway as the caller. On `/mcp`, secured by the plugin itself — Basic or a Bearer token, with OAuth discovery for the client — or by the console when it is there |
+| [mcp](spring-cloud-gateway-mcp/README.md) | An MCP server on `/mcp` an agent reads the gateway through — routes, traffic, OWASP findings — and, with the hub module, every API the OpenAPI hub documents as a tool, called through the gateway as the caller |
 | [hub-openapi](spring-cloud-gateway-hub-openapi/README.md) | Aggregates the OpenAPI documentation of the downstream services into a single Swagger UI |
 | [commons](spring-cloud-gateway-commons/README.md) | The contracts the plugins share: how a plugin declares the paths it serves, how it secures them on its own without the console, and how the running instance is named |
 
 ## Samples
 
 [spring-cloud-gateway-samples](spring-cloud-gateway-samples/README.md) — one runnable gateway
-per plugin, plus four exercising them in combination. Start with
+per plugin, four combining them, and two ahead-of-time builds. Start with
 [gateway-full](spring-cloud-gateway-samples/gateway/gateway-full/README.md) to see everything
 at once.
 
 ## Tools
 
-[tools](tools/README.md) — scripts for the maintenance of this repository, such as re-capturing
-the screenshots of the console the READMEs embed.
+[tools](tools/README.md) — maintenance scripts: the console screenshots, the demo pages and the
+documentation site.
 
 ## Compatibility
 
@@ -80,24 +80,22 @@ line and is never moved to another one:
 
 Since `1.19.0`, every plugin ships the reachability metadata its own classes need, so an
 application carrying them builds with Spring ahead-of-time processing, against a JDK AOT cache,
-and as a GraalVM native image. Two samples stand for them:
-[gateway-full-aot-jvm](spring-cloud-gateway-samples/gateway/gateway-full-aot-jvm/README.md) for
-the two builds that stay on the JVM, and
-[gateway-full-native](spring-cloud-gateway-samples/gateway/gateway-full-native/README.md) for the
-image.
+and as a GraalVM native image —
+[gateway-full-aot-jvm](spring-cloud-gateway-samples/gateway/gateway-full-aot-jvm/README.md) runs
+the first two, [gateway-full-native](spring-cloud-gateway-samples/gateway/gateway-full-native/README.md)
+the image. Three traps, for Spring ahead-of-time processing and the native image only:
 
-Ahead-of-time processing evaluates the `@Conditional` annotations at build time, and the
-plugins here are gated on properties — all but the console, which is on whenever it is on the
-classpath: build with the profile and the properties the application will run with. In a
-native image, the load balancer reaches only the services named at build time in
-`spring.cloud.loadbalancer.eager-load.clients` — an `lb://` route to any other one fails.
-On Java 25, start the image with `-Dio.netty.noUnsafe=false`: Netty 4.2 otherwise frees its
-direct buffers through `Arena.ofShared()`, which an image rejects by default, and the thread
-freeing one dies — a Redis client then never finishes shutting down, and neither does the
-gateway. The [native sample](spring-cloud-gateway-samples/gateway/gateway-full-native/README.md)
-sets it in its `main` method.
-A class data sharing archive and an AOT cache are not concerned — they record the classes a run
-loaded and nothing else.
+* **The conditions are evaluated at build time.** Every plugin but the console is gated on a
+  property, so a build made with `metrics.provider=redis` cannot be switched to `prometheus`
+  afterwards: build with the profile and the properties the application will run with.
+* **In a native image, the load balancer reaches only the services named at build time** in
+  `spring.cloud.loadbalancer.eager-load.clients`; an `lb://` route to any other one fails.
+* **On Java 25, start the image with `-Dio.netty.noUnsafe=false`.** Netty 4.2 otherwise frees
+  its direct buffers through `Arena.ofShared()`, which an image rejects by default: the thread
+  freeing one dies, a Redis client never finishes shutting down, and neither does the gateway.
+
+A class data sharing archive and a JDK AOT cache are not concerned: they record the classes a
+run loaded and nothing else.
 
 ## Software bill of materials
 
@@ -108,8 +106,8 @@ classifier, in JSON:
 ch/nexsol-tech/gateway/spring-cloud-gateway-ui/<version>/spring-cloud-gateway-ui-<version>-cyclonedx.json
 ```
 
-`mvn package` writes the same file, as `bom.json`, to the `target` directory of each module. The samples
-are not published and have none.
+`mvn package` writes the same file, as `bom.json`, to the `target` directory of each module. The
+samples are not published.
 
 ## Reference documentation
 

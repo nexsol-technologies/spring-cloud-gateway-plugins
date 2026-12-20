@@ -1,7 +1,7 @@
 # spring-cloud-gateway-audit-kafka
 
 Kafka provider for the [auditing plugin](../README.md). Publishes each audit event, rendered
-as a JSON object of its attributes, to a Kafka topic.
+as a JSON object of its attributes, to a Kafka topic: a `String` value with a `null` key.
 
 ## Install
 
@@ -14,10 +14,12 @@ as a JSON object of its attributes, to a Kafka topic.
 ```
 
 It brings `spring-boot-starter-kafka`, so Spring Boot auto-configures a `KafkaTemplate` from
-the `spring.kafka.*` properties and the provider reuses it. No connection setup is duplicated
-by this module.
+the `spring.kafka.*` properties and the provider reuses it.
 
 ## Configuration
+
+All properties are under `spring.cloud.gateway.server.webflux.audit.kafka`; the provider is
+selected with `...audit.provider: kafka`.
 
 ```yaml
 spring.cloud.gateway.server.webflux.audit:
@@ -29,40 +31,35 @@ spring.cloud.gateway.server.webflux.audit:
 spring.kafka:
   bootstrap-servers: broker:9092
   producer:
-    # The event is sent as a String value with a null key.
     key-serializer: org.apache.kafka.common.serialization.StringSerializer
     value-serializer: org.apache.kafka.common.serialization.StringSerializer
 ```
 
 | Property | Default | What it does |
 | --- | --- | --- |
-| `...audit.kafka.topic` | `gateway-audit` | Destination topic |
-| `...audit.kafka.max-pending` | `10000` | How many events may wait to be handed to the producer at once; past it an event is dropped and reported. `0` sets no limit |
+| `...kafka.topic` | `gateway-audit` | Destination topic |
+| `...kafka.max-pending` | `10000` | How many events may wait to be handed to the producer at once; past it an event is dropped and reported. `0` sets no limit |
+
+There is no `send-timeout`: the producer property `max.block.ms` bounds how long one event may
+take.
 
 ## When the broker does not keep up
 
-Publishing never waits, so a broker slower than the traffic does not slow a request down:
-the events pile up instead, each holding its payload. `max-pending` bounds them. Past it an
-event is **dropped**, and the gateway says so in the log — one `WARN` at most every 30
-seconds, carrying how many events were dropped and how many the broker did not take since
-startup:
+The events are handed to the producer on a single thread of the plugin, never on the one
+serving the request: `KafkaProducer.send` waits for the topic metadata and for room in its
+buffer, up to `max.block.ms` (a minute by default), and with the broker out of reach that wait
+would park the event loops. `max-pending` bounds what waits for that thread, as described under
+[`AuditBacklog`](../spring-cloud-gateway-audit-core/README.md#spi). What is lost is logged:
 
 ```
 audit events are being lost towards the kafka topic gateway-audit: 124 dropped over the limit of 10000 pending, 3 failed (totals since startup, reported at most every 30 s)
 ```
 
-The events are handed to the producer on a thread of the plugin, never on the one serving the
-request: `KafkaProducer.send` waits for the metadata of the topic and for room in its buffer,
-up to `max.block.ms` — a minute by default — and with the broker out of reach that wait would
-otherwise park the event loops the whole gateway is served by. What waits for that thread is
-what `max-pending` bounds; the producer property `max.block.ms` sets how long one event may
-hold it.
-
 ## Authentication (SASL / SSL)
 
-Handled entirely by the auto-configured Kafka producer, so it is configured with the standard
-`spring.kafka.*` keys — this module needs nothing extra. Set `security.protocol` and, for
-SASL, `sasl.mechanism` and `sasl.jaas.config`.
+Configured with the standard `spring.kafka.*` keys of the auto-configured producer; this
+module needs nothing extra. Set `security.protocol` and, for SASL, `sasl.mechanism` and
+`sasl.jaas.config`. Keep credentials out of the file, as with `${KAFKA_API_KEY}` below.
 
 **SASL_SSL + PLAIN** (Confluent Cloud, managed brokers):
 
@@ -79,8 +76,9 @@ spring.kafka:
 ```
 
 **SASL_SSL + SCRAM** — same, with `sasl.mechanism: SCRAM-SHA-512` and the
-`ScramLoginModule`. Inside a trusted network, `SASL_PLAINTEXT` replaces `SASL_SSL` and
-nothing else changes.
+`ScramLoginModule`. Inside a trusted network, `SASL_PLAINTEXT` replaces `SASL_SSL`.
+GSSAPI/Kerberos and OAUTHBEARER work the same way, with their own `sasl.mechanism` and
+`sasl.jaas.config`.
 
 **SSL / mTLS** (client certificate):
 
@@ -95,12 +93,6 @@ spring.kafka:
     key-store-password: ${KAFKA_KEYSTORE_PASSWORD}
     key-password: ${KAFKA_KEY_PASSWORD}
 ```
-
-GSSAPI/Kerberos and OAUTHBEARER work the same way: set `sasl.mechanism` and provide the
-matching `sasl.jaas.config`.
-
-> Keep credentials out of the file — reference environment variables or an external secret
-> store, as with `${KAFKA_API_KEY}` above.
 
 ## Payload
 

@@ -15,12 +15,12 @@ shows an edge the gateway never carried.
 
 It depends on
 [`-prometheus`](../spring-cloud-gateway-service-graph-prometheus/README.md): the two read the
-same API and share its query runner. They ask for different series, of different meaning,
-which is why they are two modules and not one.
+same API and share its query runner, but ask for different series.
 
 ## Configuration
 
-All properties are under `spring.cloud.gateway.server.webflux.service-graph`.
+All properties are under `spring.cloud.gateway.server.webflux.service-graph.tempo`; the
+source is selected by `...service-graph.provider: tempo`.
 
 ```yaml
 spring.cloud.gateway.server.webflux.service-graph:
@@ -36,14 +36,14 @@ spring.cloud.gateway.server.webflux.service-graph:
 
 | Property | Default | What it does |
 | --- | --- | --- |
-| `...service-graph.tempo.url` | — | Base URL of the Prometheus-compatible store the metrics-generator writes to |
-| `...service-graph.tempo.selector` | — | Extra label matchers, written without the braces |
-| `...service-graph.tempo.request-metric` | `traces_service_graph_request_total` | Series carrying the calls |
-| `...service-graph.tempo.failed-metric` | `traces_service_graph_request_failed_total` | Series carrying the failures |
-| `...service-graph.tempo.client-label` / `.server-label` | `client` / `server` | Labels naming the two ends of an edge |
-| `...service-graph.tempo.timeout` | `5s` | How long to wait before reporting no data |
-| `...service-graph.tempo.max-response-size` | — | Largest answer read; unset keeps the ceiling of `spring.http.codecs.max-in-memory-size` |
-| `...service-graph.tempo.username` / `.password` / `.token` | — | Credentials, as for the Prometheus source |
+| `...tempo.url` | — | Base URL of the Prometheus-compatible store the metrics-generator writes to |
+| `...tempo.selector` | — | Extra label matchers, written without the braces |
+| `...tempo.request-metric` | `traces_service_graph_request_total` | Series carrying the calls |
+| `...tempo.failed-metric` | `traces_service_graph_request_failed_total` | Series carrying the failures |
+| `...tempo.client-label` / `.server-label` | `client` / `server` | Labels naming the two ends of an edge |
+| `...tempo.timeout` | `5s` | How long to wait before reporting no data |
+| `...tempo.max-response-size` | — | Largest answer read; unset keeps the ceiling of `spring.http.codecs.max-in-memory-size` |
+| `...tempo.username` / `.password` / `.token` | — | Credentials, as for the [Prometheus source](../../spring-cloud-gateway-metrics/spring-cloud-gateway-metrics-prometheus/README.md#authentication); the client to declare instead is a `tempoServiceGraphWebClient` bean |
 
 > **`url` is not Tempo's.** Tempo serves traces, not a service graph. What builds one is its
 > **metrics-generator**, which derives the edges from the spans and writes them as Prometheus
@@ -58,20 +58,23 @@ sum by (client, server) (traces_service_graph_request_total{namespace="prod"})
 sum by (client, server) (traces_service_graph_request_failed_total{namespace="prod"})
 ```
 
-The failures are a series of their own, so a pair with no failure is simply absent from the
-second vector and its edge reports none.
+A pair with no failure is absent from the second vector, and its edge reports none.
+
+The coverage reads `every service, from Tempo`, or that same line followed by
+`authentication refused (401)`, `refused with 503` or `unreachable` when a query failed.
 
 ## What it does and does not give you
 
 * **It sees every edge**, including two services calling each other directly, which no counter
-  of the gateway can know. Where every call transits the gateway, it mostly confirms what the
-  other sources already report.
-* **It carries no route.** The gateway is one hop among others here and most edges never went
-  through one, so `GraphEdge.routeId` is `null`.
+  of the gateway can know.
+* **It carries no route.** Most edges never went through the gateway, so `GraphEdge.routeId`
+  is `null`.
+* **It reports no 4xx.** The metrics-generator writes one failed series, not the status class
+  of the span, so every failure is counted as a 5xx.
 * **It is exactly as complete as your instrumentation.** A service emitting no span is a
   service the graph does not know, and its absence looks like silence rather than like a gap.
 
-## When it cannot answer
+## Sample
 
-The coverage says why: `every service, from Tempo`, or that same line followed by
-`authentication refused (401)`, `refused with 503` or `unreachable`.
+[gateway-full](../../spring-cloud-gateway-samples/gateway/gateway-full/README.md) — port
+`8181` — carries this module, but none of its profiles selects it.

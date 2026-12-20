@@ -19,6 +19,9 @@ database (for example `org.postgresql:r2dbc-postgresql`).
 
 ## Configuration
 
+All properties are under `spring.cloud.gateway.server.webflux.audit.r2dbc`; the provider is
+selected with `...audit.provider: r2dbc`.
+
 ```yaml
 spring.cloud.gateway.server.webflux.audit:
   provider: r2dbc
@@ -35,31 +38,28 @@ spring.r2dbc:
 
 | Property | Default | What it does |
 | --- | --- | --- |
-| `...audit.r2dbc.table` | `audit_event` | Destination table |
-| `...audit.r2dbc.max-pending` | `10000` | How many inserts may be pending at once; past it an event is dropped and reported. `0` sets no limit |
-| `...audit.r2dbc.send-timeout` | `30s` | How long one insert may take before it is given up and counted as failed. `0` sets no timeout |
+| `...r2dbc.table` | `audit_event` | Destination table: an identifier, optionally `schema.`-qualified, plain or double-quoted; anything else fails the startup |
+| `...r2dbc.max-pending` | `10000` | How many inserts may be pending at once; past it an event is dropped and reported. `0` sets no limit |
+| `...r2dbc.send-timeout` | `30s` | How long one insert may take before it is given up and counted as failed. `0` sets no timeout |
 
 ## When the database does not keep up
 
-Publishing never waits, so a database slower than the traffic does not slow a request down:
-the events pile up instead, each holding its payload. `max-pending` bounds them. Past it an
-event is **dropped**, and the gateway says so in the log — one `WARN` at most every 30
-seconds, carrying how many events were dropped and how many the database did not take since
-startup:
+Publishing never waits; the pending inserts are bounded as described under
+[`AuditBacklog`](../spring-cloud-gateway-audit-core/README.md#spi). What is lost is logged:
 
 ```
 audit events are being lost towards the table audit_event: 124 dropped over the limit of 10000 pending, 3 failed (totals since startup, reported at most every 30 s)
 ```
 
-Each event is one `INSERT`, waiting its turn for a connection of the pool — which has no
-acquisition timeout unless `spring.r2dbc.pool.max-acquire-time` sets one. `send-timeout` gives
-the place of an insert back when the database never answers, so the events that follow are
-not dropped for good.
+Each event is one `INSERT` waiting for a connection of the pool, which has no acquisition
+timeout unless `spring.r2dbc.pool.max-acquire-time` sets one. `send-timeout` is what frees the
+place of an insert the database never answers; without it every later event would be dropped.
 
 ## Schema
 
-The table must expose an `event_timestamp` column (written as a UTC `LocalDateTime`) and an
-`attributes` column (the JSON string). The insert issued is:
+The provider does not create or migrate the schema; manage it with your migration tool
+(Flyway, Liquibase, …). The table must expose an `event_timestamp` column (written as a UTC
+`LocalDateTime`) and an `attributes` column (the JSON string). The insert issued is:
 
 ```sql
 INSERT INTO <table> (event_timestamp, attributes) VALUES (:eventTimestamp, :attributes)
@@ -75,12 +75,7 @@ CREATE TABLE audit_event (
 );
 ```
 
-The provider does not create or migrate the schema; manage it with your usual migration tool
-(Flyway, Liquibase, …).
-
-## Payload
-
-The `attributes` column stores the JSON object of the event attributes:
+`attributes` holds the JSON object of the event attributes:
 
 ```json
 {"request.method":"GET","request.path":"/book/99098875/reviews","response.status":"OK","jwt.user.id":"toto"}

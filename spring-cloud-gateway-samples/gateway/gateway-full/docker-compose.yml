@@ -7,8 +7,7 @@
 # service registry the 'eureka' sample provides.
 #
 # These bind the same host ports as the gateway-metrics sample does, so run one or the
-# other. The pgsql profile of this sample is served by the docker-compose.yml of the
-# gateway-routes-all sample.
+# other. Nothing here serves the pgsql profile: see its row in the README.
 services:
 
   redis:

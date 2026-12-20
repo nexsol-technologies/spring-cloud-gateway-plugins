@@ -10,32 +10,26 @@ mvn spring-boot:run
 ```
 
 Nothing else is needed. The routes point at httpbin.org and at the `service-a` sample, but the
-views read the route *table*, not the backends: they render whether or not anything is running
-behind them.
+views read the route *table*, not the backends: they render whether or not anything runs behind
+them.
 
 ## What to look at
 
-Open http://localhost:8204/ui.
-
-| View | Path | What it shows here |
+| View | Url | What it shows here |
 | --- | --- | --- |
-| Home | `/ui` | Uptime, one tile per figure the active views contribute, and a link to each |
-| Routes | `/ui/routes` | The three routes declared in the properties, with their predicates, filters and metadata |
-| Route tester | `/ui/routes/test` | Which route would handle a described request, and why |
-| Traffic | `/ui/metrics` | The per-route figures of this instance |
+| Home | http://localhost:8204/ui | Uptime, one tile per figure the active views contribute, and a link to each |
+| Routes | http://localhost:8204/ui/routes | The three routes declared in the properties, with their predicates, filters and metadata |
+| Route tester | http://localhost:8204/ui/routes/test | Which route would handle a described request, and why |
+| Traffic | http://localhost:8204/ui/metrics | The per-route figures of this instance |
 
-The routes view names the source each route came from. With no route source plugin here, every
-row reads **Properties**; where several sources declare routes at once, that column is what
-answers *which configuration actually won* — see
-[gateway-routes-all](../gateway-routes-all/README.md).
+With no route source plugin here, the source column of the routes view reads **Properties** on
+every row; [gateway-routes-all](../gateway-routes-all/README.md) shows it with several sources.
 
-Its two actions aim at different things: **Refresh view** re-reads the sources and re-renders
-the table, this page only; **Rebuild gateway routes** publishes a `RefreshRoutesEvent`, so the
-route table used to route traffic is rebuilt from the current definitions.
+The console shows only the views whose plugin is on the classpath
+([which activates when](../../../spring-cloud-gateway-ui/README.md#the-views)), so this menu
+has no Database routes, Service graph, Hub, Audit or Passive scan entry;
+[gateway-full](../gateway-full/README.md) is the same console with every plugin present.
 
-## What it does not show
+## Profiles
 
-This sample runs **only** the UI plugin, and each view activates from what is on the classpath
-— so the menu has no **Database routes** entry and no **Audit** entry. Add
-`spring-cloud-gateway-routes-database` and they light up on their own;
-[gateway-full](../gateway-full/README.md) is the same shell with every plugin present.
+None.

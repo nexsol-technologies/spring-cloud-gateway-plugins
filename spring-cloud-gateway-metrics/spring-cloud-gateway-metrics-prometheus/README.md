@@ -1,10 +1,8 @@
 # spring-cloud-gateway-metrics-prometheus
 
 Reads both families of figures from Prometheus instead of from the meter registry of the
-instance that answered, so the views show the whole gateway.
-
-The only source that survives an instance being replaced: the series outlive the JVM that
-produced them, so a rolling restart does not reset the figures.
+instance that answered, so the views show the whole gateway. The only source that survives
+an instance being replaced: the series outlive the JVM that produced them.
 
 ## Install
 
@@ -17,7 +15,8 @@ produced them, so a rolling restart does not reset the figures.
 ```
 
 The gateway must publish to Prometheus for any of this to exist: add
-`micrometer-registry-prometheus` and let Prometheus scrape `/actuator/prometheus`.
+`micrometer-registry-prometheus`, expose the `prometheus` Actuator endpoint and let
+Prometheus scrape `/actuator/prometheus`.
 
 > **Prometheus 3.0.0 to 3.2.0 cannot scrape a gateway on Spring Boot 4.2.** Their `Accept`
 > header repeats its `escaping` parameter, which Spring now refuses: the target is down with
@@ -25,7 +24,8 @@ The gateway must publish to Prometheus for any of this to exist: add
 
 ## Configuration
 
-All properties are under `spring.cloud.gateway.server.webflux.metrics`.
+All properties are under `spring.cloud.gateway.server.webflux.metrics.prometheus`; the source
+is selected by `...metrics.provider: prometheus`.
 
 ```yaml
 spring.cloud.gateway.server.webflux.metrics:
@@ -65,12 +65,12 @@ spring.cloud.gateway.server.webflux.metrics:
 
 ## Authentication
 
-Optional: a Prometheus needing none works with nothing configured, and no `Authorization`
-header is sent. The credentials go on a client dedicated to Prometheus, never through a
-`WebClientCustomizer` — which would put them on every client of the application.
+Optional: with nothing configured, no `Authorization` header is sent. The credentials go on a
+client dedicated to Prometheus, never on a `WebClientCustomizer`, which would put them on
+every client of the application.
 
-For anything properties cannot express — mTLS, OAuth2 client credentials, a rotating
-Kubernetes service account token — declare the client yourself and it is used instead:
+A `token` is read once at startup. For a rotating token, mTLS or OAuth2 client credentials,
+declare the client yourself and it is used instead:
 
 ```java
 @Bean
@@ -81,14 +81,11 @@ WebClient prometheusMetricsWebClient(WebClient.Builder builder) {
 }
 ```
 
-A `token` read from configuration is read once at startup, which is why a rotating one needs
-that bean rather than the property.
-
 ## How it works
 
-**Route figures — three instant queries**, issued concurrently since Prometheus answers one
-expression per call. The count and total stay split per status so the 4xx and 5xx shares
-cost no fourth round trip; durations are converted from seconds to milliseconds.
+**Route figures — three instant queries**, issued concurrently. The count and total stay
+split per status so the 4xx and 5xx shares cost no fourth round trip; durations are
+converted from seconds to milliseconds.
 
 ```promql
 sum by (routeId, routeUri, httpStatusCode) (spring_cloud_gateway_requests_seconds_count{...})
@@ -96,30 +93,26 @@ sum by (routeId, routeUri, httpStatusCode) (spring_cloud_gateway_requests_second
 max by (routeId)                           (spring_cloud_gateway_requests_seconds_max{...})
 ```
 
-**Instance figures — one query, not one per counter.** The twenty-odd JVM, system and
-Reactor Netty series are selected by name in a single expression and grouped per instance
-here:
+**Instance figures — one query.** The twenty-odd JVM, system and Reactor Netty series are
+selected by name in a single expression and grouped per instance:
 
 ```promql
 last_over_time({__name__=~"jvm_memory_used_bytes|process_cpu_usage|…",job="gateway"}[120s])
 ```
 
-Three consequences, all the reverse of what makes this the best route source:
+What follows from reading instances out of Prometheus:
 
-* **Instances that no longer run.** Prometheus keeps their series — the very property that
-  lets route figures survive a restart. `last_over_time(…[stale-after])` is what drops an
-  instance that stopped reporting.
+* **Instances that no longer run.** Prometheus keeps their series;
+  `last_over_time(…[stale-after])` drops an instance that stopped reporting.
 * **How rows are named.** The default `instance` label is the scrape target, a host and port,
   not the `instance-id` the plugin resolves. Set `instance-label` when the deployment
   publishes a pod or application instance name.
-* **Only the historical Micrometer names are selected.** An instance whose JVM binders use
-  the OpenTelemetry conventions reports its memory and processor figures under other names,
-  and those two come back empty here — unlike the local source, which reads both.
-
-Prometheus cannot know how a remote instance was configured, so the pool and event loop
-counters are reported as collected when their series exist and as off when they do not.
-
-## When Prometheus cannot be reached
+* **Only the Micrometer names are selected.** An instance whose JVM binders use the
+  [OpenTelemetry conventions](../spring-cloud-gateway-metrics-core/README.md#two-micrometer-naming-conventions)
+  comes back with empty memory and processor figures — unlike the local source, which reads
+  both.
+* **Instrumentation is inferred.** The pool and event loop counters are reported as collected
+  when their series exist and as off when they do not.
 
 The views report no data and say why, rather than failing the page:
 
@@ -128,7 +121,6 @@ The views report no data and say why, rather than failing the page:
 | `… — unreachable` | The server never answered: wrong host, network, timeout |
 | `… — authentication refused (401)` | The credentials were rejected or missing |
 | `… — refused with 500` | The server answered, with an error of its own |
-
 
 ## The address an instance is read at
 
@@ -145,9 +137,6 @@ instance a reader picked — its loggers among them — at the address derived f
 
 With `instance-scheme` empty, no address is derived at all. An instance without one is listed
 but cannot be read: its endpoints are unreachable, and a level set across the fleet skips it.
-
-Instances that stopped reporting leave the list after `stale-after`, so an address is only ever
-derived from a live series.
 
 ## Sample
 

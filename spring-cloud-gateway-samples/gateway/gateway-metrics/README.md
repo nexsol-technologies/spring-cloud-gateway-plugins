@@ -9,56 +9,35 @@ port `8206`, with its three consolidating sources behind a profile each.
 mvn spring-boot:run
 ```
 
-Generate some traffic, then open http://localhost:8206/ui/metrics:
+Generate some traffic, then open the views:
 
 ```console
 curl http://localhost:8206/traffic/get
 curl http://localhost:8206/errors/status/500
 curl http://localhost:8206/errors/status/404
+curl http://localhost:8206/service-a/sample   # needs the service-a sample on 8080
 ```
 
 ## What to look at
 
-http://localhost:8206/ui/metrics answers *which route carries the load*.
-http://localhost:8206/ui/metrics/instances, the runtime view, answers *which instance is in
-trouble*: heap, processor, threads, and the connection pools towards the downstream services.
+| URL | What it shows |
+| --- | --- |
+| http://localhost:8206/ui/metrics | The traffic view: which route carries the load |
+| http://localhost:8206/ui/metrics/instances | The runtime view: heap, processor, threads, connection pools and event loops |
+| http://localhost:8206/actuator/prometheus | What Prometheus scrapes, under the `prometheus` profile |
+| http://localhost:9091 | Prometheus, under the `prometheus` profile |
+| http://localhost:8761 | Eureka, under the `discovery` profile |
 
-This sample turns both instrumentation switches on, which is what makes the pool and event loop
-sections appear at all:
+This sample turns both [instrumentation switches](../../../spring-cloud-gateway-metrics/README.md#instrumentation)
+on, which is what makes the pool and event loop sections appear. A pool appears once its
+downstream has been called: `httpbin.org` after the first three calls above, `localhost:8080`
+after the fourth.
 
-```yaml
-spring.cloud.gateway.server.webflux.httpclient.pool.metrics: true
-spring.cloud.gateway.server.webflux.metrics.instance.instrument-http-client: true
-```
+With no provider, the [coverage](../../../spring-cloud-gateway-metrics/README.md#coverage)
+under the chart reads `this instance only (gateway-metrics-1)`. The sources are compared in
+[Choosing a source](../../../spring-cloud-gateway-metrics/README.md#choosing-a-source).
 
-Neither is on by default: they add a metrics recorder to the pipeline of every connection, so
-they cost something on the data path. Turn them off here and the view keeps working — it
-reports the counters as disabled and names the property to set, per instance, rather than
-showing an empty table. The pool rows only appear once a downstream has actually been called,
-so send the `curl` calls above first: `httpbin.org` and `localhost:8080` then show up as two
-separate pools.
-
-Every source also reports **what its figures cover**, under the chart and on the home page
-tile. With no provider selected this sample says `this instance only (gateway-metrics-1)` —
-which is not a caveat in the documentation but part of the answer, since a number means
-something different depending on which of these produced it:
-
-```
-every instance, from Prometheus
-3 instances, via Redis
-2 of 3 instances (the others did not answer)
-```
-
-## Choosing a source
-
-| | Local (default) | Prometheus | Redis | Discovery |
-| --- | --- | --- | --- | --- |
-| Extra infrastructure | none | a Prometheus | a Redis | a service registry |
-| Covers every instance | no | yes | yes | yes |
-| Survives a restart | no | **yes** | no | no |
-| Freshness | live | scrape interval | publish interval | live |
-
-### Prometheus
+## Prometheus
 
 ```console
 docker compose up -d prometheus
@@ -68,30 +47,26 @@ mvn spring-boot:run -Dspring-boot.run.profiles=prometheus
 Prometheus is on http://localhost:9091 (not `:9090`, which the `auth-server` sample uses) and
 scrapes `/actuator/prometheus` on the host every 5 seconds — see
 [`prometheus.yml`](prometheus.yml). Give it one scrape interval before the figures appear.
+The profile sets `selector: job="gateway-metrics"`, the job of that scrape.
 
-The `selector: job="gateway-metrics"` matters: a shared Prometheus otherwise mixes the traffic
-of every gateway publishing the same meter into one figure, wrong in a way nothing on the page
-would reveal.
-
-### Redis
+## Redis
 
 ```console
 docker compose up -d redis
 mvn spring-boot:run -Dspring-boot.run.profiles=redis
 ```
 
-Each instance writes its own key and never touches the others', which is what lets them all
-publish without any locking. Start a second one to watch the figures add up:
+Start a second instance to watch the figures add up:
 
 ```console
 mvn spring-boot:run -Dspring-boot.run.profiles=redis \
   -Dspring-boot.run.arguments="--server.port=8216 --spring.cloud.gateway.server.webflux.metrics.instance-id=gateway-metrics-2"
 ```
 
-The coverage then reads `2 instances, via Redis`. Stop one and it fades out on its own when its
-key expires — `time-to-live` is 45s against a 10s publish interval.
+The coverage then reads `2 instances, via Redis`. Stop one and it fades out when its key
+expires — `time-to-live` is 45s against a 10s publish interval.
 
-### Discovery
+## Discovery
 
 ```console
 # from spring-cloud-gateway-samples/eureka
@@ -101,16 +76,6 @@ mvn spring-boot:run -Dspring-boot.run.profiles=discovery
 mvn spring-boot:run -Dspring-boot.run.profiles=discovery -Dspring-boot.run.arguments=--server.port=8216
 ```
 
-No infrastructure beyond the registry already in place: each instance is polled directly on
-`/ui/metrics/local`, which answers with **its own** figures and never the consolidated ones —
-the base case that keeps the instances from polling each other forever. An instance that does
-not answer is left out, and the coverage says so.
-
-That endpoint only exists once the discovery provider is selected, and it must be reachable
-between instances: a gateway that secures everything has to permit it itself.
-
-## Excluded routes
-
-`excluded-routes` defaults to `openapi-docs-.*`, the documentation routes the OpenAPI hub
-publishes. They carry contracts, not traffic, and their volume says nothing about how the
-gateway is used.
+Each instance is polled directly on `/ui/metrics/local`, which only exists under this profile
+— see [the endpoints the siblings poll](../../../spring-cloud-gateway-metrics/spring-cloud-gateway-metrics-discovery/README.md#the-endpoints-the-siblings-poll).
+An instance that does not answer is left out, and the coverage says so.

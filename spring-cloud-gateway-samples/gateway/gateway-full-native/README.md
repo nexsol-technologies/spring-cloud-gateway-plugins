@@ -1,8 +1,8 @@
 # gateway-full-native
 
-Every plugin, built as a **GraalVM native image** — port `8223`. This is the build the hints
-exist for: a route argument bound reflectively, an OpenAPI contract parsed reflectively and a
-reading serialized reflectively fail here, and nowhere else, when their type carries no hint.
+Every plugin, built as a **GraalVM native image** — port `8223`. A route argument bound, an
+OpenAPI contract parsed or a reading serialized reflectively fails here, and nowhere else, when
+its type carries no hint.
 
 ## Run it
 
@@ -20,10 +20,10 @@ Redis is the one service to run: the service graph, the metrics, the audit trail
 passive-scan findings are kept in it. Without it the image still starts, and the views it feeds
 say that Redis is unavailable.
 
-The conditions of a native image are evaluated when it is built: where a plugin offers several
-providers, the one set in `application.yml` is the one the image carries, and setting another at
-run time changes nothing. The others are on the classpath all the same, so their hints are
-checked by the build. This sample picks the providers that need no other service:
+The providers set in `application.yml` are the ones the image carries
+([conditions are evaluated at build time](../../../README.md#aot-and-native-image)); the others
+are on the classpath all the same, so the build checks their hints. This sample picks the
+providers that need no other service:
 
 | Plugin | Provider |
 | --- | --- |
@@ -33,37 +33,32 @@ checked by the build. This sample picks the providers that need no other service
 | `metrics`, `service-graph`, `audit`, `pentest` | Redis |
 | `routes-openapi` | off: it reads its contract over the network at start-up |
 
-The `native` profile runs `spring-boot:process-aot` first, which is what writes the
-reachability metadata the image is built from, and turns on the GraalVM reachability metadata
-repository for the libraries that publish their own.
+The `native` profile runs `spring-boot:process-aot` first, which writes the reachability
+metadata the image is built from, and turns on the GraalVM reachability metadata repository for
+the libraries that publish their own.
 
-Three entries of that repository are carried by this sample instead, under
-`src/main/resources/META-INF/native-image/`: `logback-classic`, `netty-common` and `spring-aop`,
-excluded from the repository in the `pom.xml` and copied here minus nineteen members. GraalVM
-25.0.4 refuses a conditional entry naming a member the class does not have — Logback's
-`valueOf(String)` probes, Netty's `NativePRNG()` and `DirectByteBuffer(long, int)`, a method
-Spring 7 dropped — and the repository still ships them
+Three entries of that repository — `logback-classic`, `netty-common` and `spring-aop` — are
+excluded in the `pom.xml` and carried under `src/main/resources/META-INF/native-image/` instead,
+minus nineteen members: GraalVM 25.0.4 refuses a conditional entry naming a member the class
+does not have, and the repository still ships such entries
 ([oracle/graal#13316](https://github.com/oracle/graal/issues/13316),
 [graalvm-reachability-metadata#10117](https://github.com/oracle/graalvm-reachability-metadata/issues/10117)).
-Excluding a whole entry is not an option: Logback alone needs a hundred of its members at the
-first log line. Once a repository release carries the fix, delete the three files and the three
-exclusions.
+Excluding an entry without carrying it does not work: Logback alone needs a hundred of its
+members at the first log line. Once a repository release carries the fix, delete the three files
+and the three exclusions.
 
-The application sets `io.netty.noUnsafe=false` when it runs as an image. On Java 25 Netty 4.2
-otherwise frees its direct buffers through `Arena.ofShared()`, which an image rejects by default:
-the thread freeing one dies, and the Redis client, waiting for it, never lets the gateway stop.
-Building with `-H:+SharedArenaSupport` instead is not an option: GraalVM 25.0.4 then fails to
-compile the Kafka client.
+The `main` method sets `io.netty.noUnsafe=false` when the application runs as an image, for the
+[Java 25 trap](../../../README.md#aot-and-native-image). `-H:+SharedArenaSupport` is no
+substitute: GraalVM 25.0.4 then fails to compile the Kafka client.
 
-The image is not built with `--exact-reachability-metadata`, which would turn every reflective
-read of an unregistered member into an error: Spring probes classes that do not exist by design
-— `LogLevelEditor`, looked up by the `<Type>Editor` convention, is the first one hit — and the
-image dies at start-up on the first of them. What the checks below rely on instead is the
-behaviour of a missing hint: a route not built, a reading not answered, a page not rendered.
+The image is not built with `--exact-reachability-metadata`: Spring probes classes that do not
+exist by design — `LogLevelEditor`, looked up by the `<Type>Editor` convention, first — and the
+image would die at start-up. The checks below rely instead on what a missing hint does: a route
+not built, a reading not answered, a page not rendered.
 
 Building the image takes minutes and several gigabytes of memory. The
-[`build-native`](../../../.github/workflows/build-native.yml) workflow does it on every pull request and on every push to `main`, so
-a plugin that stops being buildable natively is caught there rather than by whoever tries next.
+[`build-native`](../../../.github/workflows/build-native.yml) workflow builds it on every pull
+request and every push to `main`.
 
 ## What to look at
 

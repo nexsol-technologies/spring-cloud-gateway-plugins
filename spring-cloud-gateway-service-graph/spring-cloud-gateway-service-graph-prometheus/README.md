@@ -1,7 +1,7 @@
 # spring-cloud-gateway-service-graph-prometheus
 
 Reads the graph this gateway publishes back from Prometheus, so the view shows the whole
-gateway rather than the instance that answered. The only source of the three counting ones
+gateway rather than the instance that answered. The only one of the three counting sources
 that keeps history across a restart.
 
 ## Install
@@ -14,13 +14,13 @@ that keeps history across a restart.
 </dependency>
 ```
 
-The gateway still has to be scraped: the counter is a Micrometer meter, so this needs
-`micrometer-registry-prometheus` and the `prometheus` actuator endpoint exposed, like any
-other metric.
+The gateway still has to be scraped: add `micrometer-registry-prometheus` and expose the
+`prometheus` Actuator endpoint.
 
 ## Configuration
 
-All properties are under `spring.cloud.gateway.server.webflux.service-graph`.
+All properties are under `spring.cloud.gateway.server.webflux.service-graph.prometheus`; the
+source is selected by `...service-graph.provider: prometheus`.
 
 ```yaml
 spring.cloud.gateway.server.webflux.service-graph:
@@ -35,22 +35,22 @@ spring.cloud.gateway.server.webflux.service-graph:
 
 | Property | Default | What it does |
 | --- | --- | --- |
-| `...service-graph.prometheus.url` | — | Base URL of the Prometheus server |
-| `...service-graph.prometheus.selector` | — | Extra label matchers, written without the braces |
-| `...service-graph.prometheus.meter` | `gateway_service_graph_calls_total` | Name of the counter to read |
-| `...service-graph.prometheus.timeout` | `5s` | How long to wait before reporting no data |
-| `...service-graph.prometheus.max-response-size` | — | Largest answer read; unset keeps the ceiling of `spring.http.codecs.max-in-memory-size` |
-| `...service-graph.prometheus.username` / `.password` | — | Basic credentials |
-| `...service-graph.prometheus.token` | — | Bearer token (Thanos, Mimir, OpenShift monitoring) |
+| `...prometheus.url` | — | Base URL of the Prometheus server |
+| `...prometheus.selector` | — | Extra label matchers, written without the braces |
+| `...prometheus.meter` | `gateway_service_graph_calls_total` | Name of the counter to read |
+| `...prometheus.timeout` | `5s` | How long to wait before reporting no data |
+| `...prometheus.max-response-size` | — | Largest answer read; unset keeps the ceiling of `spring.http.codecs.max-in-memory-size` |
+| `...prometheus.username` / `.password` | — | Basic credentials |
+| `...prometheus.token` | — | Bearer token (Thanos, Mimir, OpenShift monitoring), ignored when Basic credentials are set |
 
 > **Leave `selector` empty only when this gateway is the sole publisher of the counter.** A
 > shared Prometheus otherwise draws the edges of every gateway as one graph — wrong in a way
 > nothing on the page would reveal.
 
-Credentials are read once at startup and set on a client dedicated to Prometheus, never
-through a `WebClientCustomizer` that would put them on every client of the application. For
-mTLS, OAuth2 client credentials or a rotating service account token, declare a
-`prometheusServiceGraphWebClient` bean and it is used instead.
+Credentials work as for the
+[metrics Prometheus source](../../spring-cloud-gateway-metrics/spring-cloud-gateway-metrics-prometheus/README.md#authentication);
+the client to declare for anything properties cannot express is a
+`prometheusServiceGraphWebClient` bean.
 
 ## One query
 
@@ -61,22 +61,13 @@ instant query returns every edge:
 sum by (caller, service, route, outcome) (gateway_service_graph_calls_total{job="gateway"})
 ```
 
-The outcome is only read to tell the failures apart; the samples of one pair are summed back
-together, so the edges come out exactly as the local source would have reported them.
+The outcome is only read to tell the 4xx from the 5xx; the samples of one edge are summed
+back together, so the edges come out exactly as the local source would have reported them.
 
-## When it cannot answer
-
-The coverage says why, because a page reporting nothing looks the same whether the gateway is
-quiet or the credentials expired:
-
-| Coverage | Meaning |
-| --- | --- |
-| `every instance, from Prometheus` | The query was answered |
-| `… — authentication refused (401)` | The credentials were rejected |
-| `… — refused with 503` | The server answered with an error |
-| `… — unreachable` | It could not be reached at all |
+The coverage reads `every instance, from Prometheus`, or that same line followed by
+`authentication refused (401)`, `refused with 503` or `unreachable` when the query failed.
 
 ## Sample
 
 [gateway-full](../../spring-cloud-gateway-samples/gateway/gateway-full/README.md) — port
-`8181`.
+`8181` — carries this module, but none of its profiles selects it.

@@ -49,10 +49,10 @@ spring.cloud.gateway.server.webflux:
 | `...mcp.hub.max-response-size` | `256KB` | Largest response body of a tool call handed back to the client; a larger one is an error result naming this property. Contracts are held to `...hub-openapi.max-document-size` instead |
 | `...mcp.hub.concurrency` | `4` | Contracts read at the same time when the catalog refreshes |
 
-> **`max-response-size` is enforced as set.** Earlier versions accepted a tool answer up to the
-> larger of `max-response-size` and `...hub-openapi.max-document-size` (`2MB` by default). A
-> tool whose answers lie between `256KB` and that size now returns an error result: raise
-> `max-response-size` to the largest answer an agent should receive.
+> **Upgrading:** earlier versions accepted a tool answer up to the larger of
+> `max-response-size` and `...hub-openapi.max-document-size` (`2MB` by default). An answer above
+> `max-response-size` is now an error result: raise it to the largest answer an agent should
+> receive.
 
 The bridge works over whichever server Spring AI runs — stateless by default, streamable or
 SSE when `spring.ai.mcp.server.protocol` says so — and forwards the caller's Bearer token
@@ -61,14 +61,16 @@ under each. With the server off (`...mcp.enabled=false`), the bridge registers n
 ## The tools
 
 The catalog follows the hub: each time the gateway rebuilds its route table, the contracts of
-the documented services are read again and the tools added, removed or replaced accordingly.
-A contract whose text did not change is not parsed again, unless it refers to another document.
-A service whose contract cannot be read, or does not answer within `timeout`, keeps its tools
-until it answers again; the tools the
-other services dropped are removed on the same pass. While a route source cannot be read, no
-tool is removed, since the services it documents are not known. A source of tools of the
-application's own, an `ApiToolSource` bean, overrides `catalog()` to say what it could not
-read; one that only implements `load()` is taken to have read everything.
+the documented services are read again and the tools added, removed or replaced accordingly. A
+contract whose text did not change is not parsed again, unless it refers to another document.
+
+* A service whose contract cannot be read, or does not answer within `timeout`, keeps its tools
+  until it answers again; the tools the other services dropped are removed on the same pass.
+* While a route source cannot be read, no tool is removed: the services it documents are not
+  known.
+* A source of tools of the application's own, an `ApiToolSource` bean, overrides `catalog()` to
+  say what it could not read; one that only implements `load()` is taken to have read
+  everything.
 
 | | |
 | --- | --- |
@@ -86,11 +88,11 @@ contract answer it.
 ## Securing the endpoint
 
 The tools make requests **as the MCP caller**: the Bearer token of the call to `/mcp` is
-forwarded unchanged, so what the caller may do downstream is what its token allows, under
-the gateway's own `AuthorizationToken` and security chains. Basic credentials are not
-forwarded: they are those of `/mcp` itself, and a caller presenting them reaches the services
-anonymously. `/mcp` itself is declared as an
-API path by the server plugin; see [its README](../spring-cloud-gateway-mcp-server/README.md#securing-the-endpoint).
+forwarded unchanged, so what the caller may do downstream is what its token allows, under the
+gateway's own `AuthorizationToken` and security chains. Basic credentials are not forwarded:
+they are those of `/mcp` itself, and a caller presenting them reaches the services anonymously.
+`/mcp` itself is secured by the server plugin; see
+[its README](../spring-cloud-gateway-mcp-server/README.md#securing-the-endpoint).
 
 ## Sample
 

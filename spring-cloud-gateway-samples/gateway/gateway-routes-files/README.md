@@ -1,8 +1,7 @@
 # gateway-routes-files
 
 Exercises [routes-files](../../../spring-cloud-gateway-routes/spring-cloud-gateway-routes-files/README.md)
-— port `8207`: route definitions read from JSON and YAML files, the source a GitOps pipeline
-reviews and deploys.
+— port `8207`: route definitions read from JSON and YAML files.
 
 ## Run it
 
@@ -25,9 +24,8 @@ Open http://localhost:8207/ui/routes — five routes, and the source column tell
 | `watched_local_route` | `file:./config/routes/local-routes.yaml` | http://localhost:8207/watched/get |
 | `properties_route` | `application.yml` | http://localhost:8207/from-properties/get |
 
-Both file formats and both predicate/filter forms — the shorthand `Path=/files/**` and the
-object form with named arguments — are used across those files, since the plugin accepts them
-interchangeably.
+The files use both formats and both predicate/filter forms — the shorthand `Path=/files/**`
+and the object form with named arguments.
 
 ## Reloading
 
@@ -39,13 +37,10 @@ $ curl http://localhost:8207/watched/get      # 404
 $ curl http://localhost:8207/watched-v2/get   # 200
 ```
 
-**Only `file:` locations are watched.** A classpath resource is read once, at startup: editing
-`src/main/resources/gateway-routes/*.yaml` changes nothing until the next restart, or until the
-sources are re-read on demand:
+**Only `file:` locations are watched.** Editing `src/main/resources/gateway-routes/*.yaml`
+changes nothing until the next restart, or until the sources are re-read on demand — see
+[Refreshing routes](../../../spring-cloud-gateway-routes/README.md#refreshing-routes):
 
 ```console
 curl -X POST http://localhost:8207/actuator/refresh
 ```
-
-That endpoint re-reads every source from scratch, not just the cached snapshot, and it is what
-a Spring Cloud Bus `busrefresh` fans out to a whole fleet.
