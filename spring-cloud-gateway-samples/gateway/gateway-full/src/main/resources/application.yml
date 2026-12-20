@@ -371,9 +371,9 @@ spring.cloud.gateway.server.webflux.metrics:
   provider: redis
   redis:
     key-prefix: "gateway:metrics:"
-    # A namespace of its own rather than a suffix under key-prefix: the route source scans
-    # that prefix with a wildcard and would pick these entries up only to discard them,
-    # one warning each, on every refresh.
+    # A namespace of its own rather than a suffix under key-prefix: each prefix holds its
+    # own index, and under one prefix both kinds of figures would be listed together,
+    # each source discarding the other's entries, one warning each, on every refresh.
     instance-key-prefix: "gateway:instances:"
     publish-interval: 10s
     # Comfortably longer than the publish interval, or an instance disappears from the
