@@ -19,6 +19,10 @@ produced them, so a rolling restart does not reset the figures.
 The gateway must publish to Prometheus for any of this to exist: add
 `micrometer-registry-prometheus` and let Prometheus scrape `/actuator/prometheus`.
 
+> **Prometheus 3.0.0 to 3.2.0 cannot scrape a gateway on Spring Boot 4.2.** Their `Accept`
+> header repeats its `escaping` parameter, which Spring now refuses: the target is down with
+> `406 Not Acceptable` and every figure stays empty. Run 3.2.1 or later.
+
 ## Configuration
 
 All properties are under `spring.cloud.gateway.server.webflux.metrics`.

@@ -99,16 +99,16 @@
 	 * Light mode is left alone: Scalar's white already sits on the near-white page.
 	 */
 	var CUSTOM_CSS = [
-		// The search modal opens with its input focused but stays invisible: it carries the
-		// utility class `opacity-0`, and the animation revealing it is declared in a
-		// stylesheet the bundle does not inject in this integration. Remove once the bundle
-		// ships those styles.
-		'.scalar-modal-layout, .scalar-modal { opacity: 1 !important; }',
-		// 'Generate SDK', in the toolbar, the client libraries card and the foot of every
-		// request card: shown on a localhost address, like the agent and the MCP entry, and
-		// opening a dialog that sells Scalar's hosted services. The bundle has no switch
-		// for it.
-		'.generate-sdk-button, .selected-client-action { display: none !important; }',
+		// Bootstrap and the bundle both name utility classes `opacity-0` and `m-auto`, and those
+		// of Bootstrap are !important. A dialog of Scalar carries the two: the first keeps it
+		// invisible once open, the animation revealing it losing to !important, and the second
+		// takes away its top margin, which drops it to the bottom of the window.
+		'.scalar-modal.opacity-0 { opacity: 1 !important; }',
+		'.scalar-modal[class*="mt-[20svh]"] { margin-top: 20svh !important; }',
+		'.scalar-modal[class*="mt-[15svh]"] { margin-top: 15svh !important; }',
+		// The sections of the request client are headings sized by what surrounds them, until
+		// Bootstrap gives every h2 the size of a page title.
+		'.scalar-client h2 { font-size: inherit; }',
 		'.dark-mode.dark-mode {',
 		'  --scalar-background-1: #0f1929;',
 		'  --scalar-background-2: #1e293b;',
@@ -130,9 +130,6 @@
 			sources: sources.map(function (source) {
 				return Object.assign({ agent: { disabled: true } }, source);
 			}),
-			// Everything this page loads is served by the gateway itself: no font from an
-			// external CDN, so the view still works on an isolated network.
-			withDefaultFonts: false,
 			darkMode: window.gatewayUi.theme() === 'dark',
 			hideDarkModeToggle: true,
 			// Scalar enables its AI agent by itself when the page is served from localhost.
@@ -143,6 +140,13 @@
 			// bundle shows it on a localhost, '.test', '.example', '.invalid' or
 			// '.localhost' address, and on any address it fails to parse.
 			mcp: { disabled: true },
+			// Same trigger again for a toolbar, its 'Generate SDK' and 'Deploy API' entries,
+			// and a dialog that opens by itself over the console: all of them sell Scalar's
+			// hosted services.
+			showDeveloperTools: 'never',
+			// The menu of an operation offers to open it in ChatGPT, Claude and others, which
+			// hands them the address of the contract.
+			hideOpenInAiLinks: true,
 			// On by default. The gateway this console documents may be the only host it is
 			// allowed to reach.
 			telemetry: false,
