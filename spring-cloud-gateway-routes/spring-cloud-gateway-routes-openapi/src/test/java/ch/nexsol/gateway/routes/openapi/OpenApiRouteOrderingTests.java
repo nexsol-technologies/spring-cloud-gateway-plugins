@@ -21,10 +21,9 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+import ch.nexsol.gateway.commons.openapi.OpenApiDocumentReader;
 import ch.nexsol.gateway.routes.openapi.RoutesOpenapiProperties.Source;
 import io.swagger.v3.oas.models.OpenAPI;
-import io.swagger.v3.parser.OpenAPIV3Parser;
-import io.swagger.v3.parser.core.models.ParseOptions;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.cloud.gateway.route.RouteDefinition;
@@ -105,9 +104,7 @@ class OpenApiRouteOrderingTests {
 	private static OpenAPI parse(String location) {
 		try {
 			String content = new ClassPathResource(location).getContentAsString(StandardCharsets.UTF_8);
-			ParseOptions options = new ParseOptions();
-			options.setResolve(true);
-			return new OpenAPIV3Parser().readContents(content, null, options).getOpenAPI();
+			return OpenApiDocumentReader.parse(content);
 		}
 		catch (IOException ex) {
 			throw new IllegalStateException(ex);

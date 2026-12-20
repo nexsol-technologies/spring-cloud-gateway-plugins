@@ -38,19 +38,17 @@ import org.springframework.core.io.DefaultResourceLoader;
  * else is invisible to it and its {@code Config} has to be registered here, or the
  * shortcut arguments of every route using it fail to bind once the image is built.
  * <p>
- * The OpenAPI model is reached reflectively from both ends. This module turns a
- * {@code Schema} back into a JSON tree with {@code Json.mapper().valueToTree} before
- * handing it to the schema validator, and the parser reads the documents an external
- * {@code $ref} points at into model classes with {@code DeserializationUtils}; an inline
- * contract is built by hand. Both go through the mapper swagger-core configures, which
- * applies its mix-ins to the model &mdash; {@code SchemaMixin} is what hides
- * {@code exampleSetFlag} and {@code jsonSchema} &mdash; and Jackson reads a mix-in's
- * annotations off the mix-in class, reflectively too. Both packages are scanned rather
- * than listed: there are eighty model classes, a schema subclass per JSON type, and the
- * set grows with every OpenAPI revision the library follows. The GraalVM reachability
- * metadata repository publishes the same for swagger-core when a build enables it; this
- * registrar makes the module whole without it and adds the nested enums that entry leaves
- * out.
+ * The OpenAPI model is reached reflectively from both ends: a contract is read into it,
+ * and this module turns a {@code Schema} back into a JSON tree with
+ * {@code Json.mapper().valueToTree} before handing it to the schema validator. Both go
+ * through the mapper swagger-core configures, which applies its mix-ins to the model
+ * &mdash; {@code SchemaMixin} is what hides {@code exampleSetFlag} and {@code jsonSchema}
+ * &mdash; and Jackson reads a mix-in's annotations off the mix-in class, reflectively
+ * too. Both packages are scanned rather than listed: there are eighty model classes, a
+ * schema subclass per JSON type, and the set grows with every OpenAPI revision the
+ * library follows. The GraalVM reachability metadata repository publishes the same for
+ * swagger-core when a build enables it; this registrar makes the module whole without it
+ * and adds the nested enums that entry leaves out.
  */
 class OpenapiValidationRuntimeHints implements RuntimeHintsRegistrar {
 

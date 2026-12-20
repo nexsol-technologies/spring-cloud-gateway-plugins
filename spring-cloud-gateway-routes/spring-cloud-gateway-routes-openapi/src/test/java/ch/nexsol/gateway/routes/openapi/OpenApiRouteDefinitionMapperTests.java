@@ -23,10 +23,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
+import ch.nexsol.gateway.commons.openapi.OpenApiDocumentReader;
 import ch.nexsol.gateway.routes.openapi.RoutesOpenapiProperties.Source;
 import io.swagger.v3.oas.models.OpenAPI;
-import io.swagger.v3.parser.OpenAPIV3Parser;
-import io.swagger.v3.parser.core.models.ParseOptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -51,9 +50,7 @@ class OpenApiRouteDefinitionMapperTests {
 	@BeforeEach
 	void loadDocument() throws Exception {
 		String content = new ClassPathResource("openapi/petstore.yaml").getContentAsString(StandardCharsets.UTF_8);
-		ParseOptions options = new ParseOptions();
-		options.setResolve(true);
-		this.openApi = new OpenAPIV3Parser().readContents(content, null, options).getOpenAPI();
+		this.openApi = OpenApiDocumentReader.parse(content);
 		assertThat(this.openApi).isNotNull();
 	}
 
@@ -226,9 +223,7 @@ class OpenApiRouteDefinitionMapperTests {
 	@Test
 	void doesNotAddPrefixPathForRootServer() throws Exception {
 		String content = new ClassPathResource("openapi/root-server.yaml").getContentAsString(StandardCharsets.UTF_8);
-		ParseOptions options = new ParseOptions();
-		options.setResolve(true);
-		OpenAPI rootServer = new OpenAPIV3Parser().readContents(content, null, options).getOpenAPI();
+		OpenAPI rootServer = OpenApiDocumentReader.parse(content);
 
 		List<RouteDefinition> routes = this.mapper.toRouteDefinitions(source(RouteGenerationMode.AGGREGATED),
 				rootServer);
@@ -325,9 +320,7 @@ class OpenApiRouteDefinitionMapperTests {
 	private OpenAPI parse(String resource) {
 		try {
 			String content = new ClassPathResource(resource).getContentAsString(StandardCharsets.UTF_8);
-			ParseOptions options = new ParseOptions();
-			options.setResolve(true);
-			return new OpenAPIV3Parser().readContents(content, null, options).getOpenAPI();
+			return OpenApiDocumentReader.parse(content);
 		}
 		catch (IOException ex) {
 			throw new UncheckedIOException(ex);

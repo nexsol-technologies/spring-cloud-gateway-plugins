@@ -188,10 +188,9 @@ generated from code that emits the document-wide requirement on every operation.
 
 Three things to know before turning it on:
 
-* **Only an operation-level `security` counts.** The parser leaves a document-wide
-  `security: []` as an absent requirement rather than an empty one, so a document declaring
-  everything open cannot be told from one saying nothing about authentication at all, and
-  neither flags anything.
+* **Only an operation-level `security` counts.** A document-wide `security: []` flags nothing:
+  a document declaring everything open is treated like one saying nothing about
+  authentication at all.
 * **`AGGREGATED` covers every operation with a single route**, so that route is flagged only
   when the whole contract is public. Use `PER_OPERATION` to flag operations one by one.
 * **The flag is only ever added.** A source declaring `metadata.public: true` keeps it on every

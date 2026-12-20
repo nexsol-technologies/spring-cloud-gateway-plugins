@@ -29,10 +29,6 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.databind.node.TextNode;
 import com.networknt.schema.Error;
 import io.swagger.v3.core.util.Json;
 import io.swagger.v3.core.util.Json31;
@@ -42,6 +38,10 @@ import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.parameters.Parameter;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.StringNode;
 
 import org.springframework.http.HttpMethod;
 import org.springframework.web.util.UriUtils;
@@ -53,10 +53,6 @@ import org.springframework.web.util.UriUtils;
  * expressions at construction, and the JSON schema of an operation is compiled the first
  * time it is needed and then kept. Validating a message therefore costs no parsing and no
  * IO, which is what makes it safe to do on the event loop.
- * <p>
- * This class deliberately speaks Jackson 2 rather than the Jackson 3 the rest of the
- * project uses: both {@code swagger-core-jakarta} and {@code json-schema-validator}
- * expose their models through it, so converting would buy nothing.
  */
 public class OpenapiContract {
 
@@ -167,8 +163,8 @@ public class OpenapiContract {
 	}
 
 	private static void pointAtTheComponents(ObjectNode schema) {
-		if (schema.get("$ref") instanceof TextNode reference && reference.textValue().startsWith("#/")) {
-			schema.put("$ref", CompiledSchemas.COMPONENTS_DOCUMENT + reference.textValue());
+		if (schema.get("$ref") instanceof StringNode reference && reference.stringValue().startsWith("#/")) {
+			schema.put("$ref", CompiledSchemas.COMPONENTS_DOCUMENT + reference.stringValue());
 		}
 		for (var keyword : schema.properties()) {
 			if (DATA_KEYWORDS.contains(keyword.getKey())) {

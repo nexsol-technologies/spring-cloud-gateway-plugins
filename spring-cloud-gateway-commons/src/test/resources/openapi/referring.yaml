@@ -1,0 +1,12 @@
+openapi: 3.0.3
+info: {title: t, version: '1'}
+servers: [{url: /api/v2}]
+paths:
+  /trees:
+    get:
+      parameters: [{$ref: 'common.yaml#/parameters/Page'}]
+      responses:
+        '200': {description: ok, content: {application/json: {schema: {$ref: 'common.yaml#/schemas/Tree'}}}}
+components:
+  schemas:
+    Tree: {type: string}

@@ -20,9 +20,9 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import org.springframework.aot.generate.ClassNameGenerator;
 import org.springframework.aot.generate.DefaultGenerationContext;
 import org.springframework.aot.generate.InMemoryGeneratedFiles;
+import org.springframework.aot.generate.NameGenerator;
 import org.springframework.aot.hint.RuntimeHints;
 import org.springframework.aot.hint.predicate.RuntimeHintsPredicates;
 import org.springframework.beans.factory.aot.AotServices;
@@ -65,7 +65,7 @@ class OpenapiSourcesResourceHintsTests {
 		BeanFactoryInitializationAotContribution contribution = new OpenapiSourcesResourceHints()
 			.processAheadOfTime(beanFactoryWith(locations));
 		DefaultGenerationContext generationContext = new DefaultGenerationContext(
-				new ClassNameGenerator(ClassName.get("com.example", "Probe")), new InMemoryGeneratedFiles());
+				new NameGenerator(ClassName.get("com.example", "Probe")), new InMemoryGeneratedFiles());
 		contribution.applyTo(generationContext, null);
 		return generationContext.getRuntimeHints();
 	}

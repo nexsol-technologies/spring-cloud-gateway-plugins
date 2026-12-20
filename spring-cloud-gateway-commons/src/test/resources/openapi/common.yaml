@@ -1,0 +1,5 @@
+parameters:
+  Page: {name: page, in: query, schema: {$ref: '#/schemas/Num'}}
+schemas:
+  Num: {type: integer, maximum: 10}
+  Tree: {type: object, properties: {value: {$ref: '#/schemas/Num'}, next: {$ref: '#/schemas/Tree'}}}

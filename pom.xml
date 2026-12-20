@@ -38,11 +38,10 @@
 		<maven.compiler.source>${java.version}</maven.compiler.source>
 		<maven.compiler.target>${java.version}</maven.compiler.target>
 
-		<spring-boot.version>4.1.4</spring-boot.version>
-		<spring-cloud.version>2025.1.6</spring-cloud.version>
-		<swagger-core.version>2.2.55</swagger-core.version>
-		<swagger-parser.version>2.1.48</swagger-parser.version>
-		<revision>1.23.1-SNAPSHOT</revision>
+		<spring-boot.version>4.2.1</spring-boot.version>
+		<spring-cloud.version>2026.0.1</spring-cloud.version>
+		<swagger-core.version>3.0.0</swagger-core.version>
+		<revision>1.24.0-SNAPSHOT</revision>
 		
 		<checkstyle.version>12.3.1</checkstyle.version>
 

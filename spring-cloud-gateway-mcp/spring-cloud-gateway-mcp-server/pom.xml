@@ -13,7 +13,7 @@
 	<name>spring-cloud-gateway-mcp-server</name>
 	<description>MCP server exposing the routes, traffic and security findings of a Spring Cloud Gateway to an agent</description>
 	<properties>
-		<spring-ai.version>2.0.2</spring-ai.version>
+		<spring-ai.version>2.1.1</spring-ai.version>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -29,6 +29,17 @@
 			<groupId>org.springframework.ai</groupId>
 			<artifactId>spring-ai-starter-mcp-server-webflux</artifactId>
 			<version>${spring-ai.version}</version>
+			<exclusions>
+				<exclusion>
+					<groupId>io.swagger.core.v3</groupId>
+					<artifactId>swagger-annotations-jakarta</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
+		<dependency>
+			<groupId>io.swagger.core.v3</groupId>
+			<artifactId>swagger-annotations</artifactId>
+			<version>${swagger-core.version}</version>
 		</dependency>
 		<dependency>
 			<groupId>ch.nexsol-tech.gateway</groupId>

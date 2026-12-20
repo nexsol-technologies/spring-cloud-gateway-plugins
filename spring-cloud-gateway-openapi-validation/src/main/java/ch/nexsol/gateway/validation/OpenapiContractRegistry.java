@@ -23,10 +23,9 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import ch.nexsol.gateway.commons.openapi.OpenApiDocumentReader;
+import ch.nexsol.gateway.commons.openapi.OpenApiReadException;
 import io.swagger.v3.oas.models.OpenAPI;
-import io.swagger.v3.parser.OpenAPIV3Parser;
-import io.swagger.v3.parser.core.models.ParseOptions;
-import io.swagger.v3.parser.core.models.SwaggerParseResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
@@ -105,16 +104,14 @@ public class OpenapiContractRegistry {
 		if (!StringUtils.hasText(location)) {
 			throw new OpenapiContractException("The OpenAPI validation filter is missing its contract location");
 		}
-		ParseOptions options = new ParseOptions();
-		options.setResolve(true);
-		SwaggerParseResult result = isUrl(location) ? new OpenAPIV3Parser().readLocation(location, null, options)
-				: new OpenAPIV3Parser().readContents(contents(location), null, options);
-		if (result == null || result.getOpenAPI() == null) {
-			String messages = (result != null) ? String.valueOf(result.getMessages()) : "no result";
-			throw new OpenapiContractException(
-					"Unable to parse the OpenAPI contract at '" + location + "': " + messages);
+		try {
+			return isUrl(location) ? OpenApiDocumentReader.read(location)
+					: OpenApiDocumentReader.parse(contents(location));
 		}
-		return result.getOpenAPI();
+		catch (OpenApiReadException ex) {
+			throw new OpenapiContractException(
+					"Unable to parse the OpenAPI contract at '" + location + "': " + ex.getMessage(), ex);
+		}
 	}
 
 	/**

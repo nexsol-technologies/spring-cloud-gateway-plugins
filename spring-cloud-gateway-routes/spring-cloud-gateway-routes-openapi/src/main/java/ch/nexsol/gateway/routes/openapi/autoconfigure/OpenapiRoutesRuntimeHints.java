@@ -33,15 +33,13 @@ import org.springframework.core.io.DefaultResourceLoader;
  * Registers, for a native image, the reflection the contracts and the sources files are
  * read through.
  * <p>
- * The parser builds an inline contract by hand, but reads the documents an external
- * {@code $ref} points at into model classes with {@code DeserializationUtils}, through
- * the mapper swagger-core configures: it applies its mix-ins to the model, and Jackson
- * reads a mix-in's annotations off the mix-in class, reflectively too. Both packages are
- * scanned rather than listed: there are eighty model classes, a schema subclass per JSON
- * type, and the set grows with every OpenAPI revision the library follows. The GraalVM
- * reachability metadata repository publishes the same for swagger-core when a build
- * enables it; this registrar makes the module whole without it and adds the nested enums
- * that entry leaves out.
+ * A contract is read into the model classes through the mapper swagger-core configures:
+ * it applies its mix-ins to the model, and Jackson reads a mix-in's annotations off the
+ * mix-in class, reflectively too. Both packages are scanned rather than listed: there are
+ * eighty model classes, a schema subclass per JSON type, and the set grows with every
+ * OpenAPI revision the library follows. The GraalVM reachability metadata repository
+ * publishes the same for swagger-core when a build enables it; this registrar makes the
+ * module whole without it and adds the nested enums that entry leaves out.
  * <p>
  * A sources file is read into {@link RoutesOpenapiProperties.Source} with
  * {@code treeToValue}, which is a binding like any other; Spring Boot registers the class

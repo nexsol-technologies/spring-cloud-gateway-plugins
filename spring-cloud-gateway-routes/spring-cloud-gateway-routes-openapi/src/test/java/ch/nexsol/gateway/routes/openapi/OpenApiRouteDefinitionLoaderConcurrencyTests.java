@@ -23,10 +23,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import ch.nexsol.gateway.commons.openapi.OpenApiDocumentReader;
 import ch.nexsol.gateway.routes.openapi.RoutesOpenapiProperties.Source;
 import io.swagger.v3.oas.models.OpenAPI;
-import io.swagger.v3.parser.OpenAPIV3Parser;
-import io.swagger.v3.parser.core.models.ParseOptions;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.cloud.gateway.route.RouteDefinition;
@@ -127,9 +126,7 @@ class OpenApiRouteDefinitionLoaderConcurrencyTests {
 	private static OpenAPI parse() {
 		try {
 			String content = new ClassPathResource("openapi/petstore.yaml").getContentAsString(StandardCharsets.UTF_8);
-			ParseOptions options = new ParseOptions();
-			options.setResolve(true);
-			return new OpenAPIV3Parser().readContents(content, null, options).getOpenAPI();
+			return OpenApiDocumentReader.parse(content);
 		}
 		catch (Exception ex) {
 			throw new IllegalStateException(ex);
