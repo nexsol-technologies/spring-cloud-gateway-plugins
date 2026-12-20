@@ -117,6 +117,5 @@ the Redis channel, the console feeds read back from Redis, and a call of a `book
 ## Profiles
 
 `native`, and nothing else — it is the profile that builds the image. See
-[gateway-full-cache-aot](../gateway-full-cache-aot/README.md) and
 [gateway-full-aot-jvm](../gateway-full-aot-jvm/README.md) for the two ahead-of-time builds that
 stay on the JVM.

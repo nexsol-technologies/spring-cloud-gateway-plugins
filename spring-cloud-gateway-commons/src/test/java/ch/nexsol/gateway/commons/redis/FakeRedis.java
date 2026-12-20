@@ -49,20 +49,20 @@ import static org.mockito.Mockito.when;
  * &mdash; reading several keys at once answers nothing for a key that is missing or that
  * holds a sorted set, while reading a sorted set alone as a string fails.
  */
-final class FakeRedis {
+public final class FakeRedis {
 
-	final Map<String, String> strings = new ConcurrentHashMap<>();
+	public final Map<String, String> strings = new ConcurrentHashMap<>();
 
-	final Map<String, Map<String, Double>> sortedSets = new ConcurrentHashMap<>();
+	public final Map<String, Map<String, Double>> sortedSets = new ConcurrentHashMap<>();
 
-	final List<String> commands = new CopyOnWriteArrayList<>();
+	public final List<String> commands = new CopyOnWriteArrayList<>();
 
-	final ReactiveStringRedisTemplate template = mock(ReactiveStringRedisTemplate.class);
+	public final ReactiveStringRedisTemplate template = mock(ReactiveStringRedisTemplate.class);
 
-	volatile boolean indexDenied;
+	public volatile boolean indexDenied;
 
 	@SuppressWarnings("unchecked")
-	FakeRedis() {
+	public FakeRedis() {
 		ReactiveValueOperations<String, String> values = mock(ReactiveValueOperations.class);
 		ReactiveZSetOperations<String, String> sets = mock(ReactiveZSetOperations.class);
 		when(this.template.opsForValue()).thenReturn(values);
@@ -135,11 +135,11 @@ final class FakeRedis {
 	}
 
 	/** Registers a key in an index the way an instance publishing it does. */
-	void registered(String index, String key, double score) {
+	public void registered(String index, String key, double score) {
 		members(index).put(key, score);
 	}
 
-	long count(String command) {
+	public long count(String command) {
 		return this.commands.stream().filter(command::equals).count();
 	}
 

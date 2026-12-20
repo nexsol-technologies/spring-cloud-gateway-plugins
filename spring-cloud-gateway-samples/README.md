@@ -42,14 +42,12 @@ so several gateways can run side by side.
 
 ### Ahead-of-time builds
 
-The same set of plugins, built three ways. The application is the same in all three — what
-differs is how it is built and started — and it runs offline, with no registry, Redis, Kafka or
-authorization server.
+The plugins built ahead of time, three ways over two samples. The first runs on its own, with no
+registry, Redis, Kafka or authorization server; the second keeps four of its views in Redis.
 
 | Sample | Port | How it is built |
 | --- | --- | --- |
-| [gateway-full-cache-aot](gateway/gateway-full-cache-aot/README.md) | 8221 | A JDK AOT cache, recorded by a training run (`-XX:AOTCacheOutput`, JDK 25) |
-| [gateway-full-aot-jvm](gateway/gateway-full-aot-jvm/README.md) | 8222 | Spring ahead-of-time processing on the JVM (`spring-boot:process-aot`, `-Dspring.aot.enabled=true`) |
+| [gateway-full-aot-jvm](gateway/gateway-full-aot-jvm/README.md) | 8222 | Spring ahead-of-time processing on the JVM (`spring-boot:process-aot`, `-Dspring.aot.enabled=true`), and a JDK AOT cache recorded by a training run (`-XX:AOTCacheOutput`, JDK 25) |
 | [gateway-full-native](gateway/gateway-full-native/README.md) | 8223 | A GraalVM native image (`mvn -Pnative native:compile`) |
 
 ## The supporting modules

@@ -79,10 +79,11 @@ line and is never moved to another one:
 
 Since `1.19.0`, every plugin ships the reachability metadata its own classes need, so an
 application carrying them builds with Spring ahead-of-time processing, against a JDK AOT cache,
-and as a GraalVM native image. One sample stands for each build:
-[gateway-full-cache-aot](spring-cloud-gateway-samples/gateway/gateway-full-cache-aot/README.md),
-[gateway-full-aot-jvm](spring-cloud-gateway-samples/gateway/gateway-full-aot-jvm/README.md) and
-[gateway-full-native](spring-cloud-gateway-samples/gateway/gateway-full-native/README.md).
+and as a GraalVM native image. Two samples stand for them:
+[gateway-full-aot-jvm](spring-cloud-gateway-samples/gateway/gateway-full-aot-jvm/README.md) for
+the two builds that stay on the JVM, and
+[gateway-full-native](spring-cloud-gateway-samples/gateway/gateway-full-native/README.md) for the
+image.
 
 Ahead-of-time processing evaluates the `@Conditional` annotations at build time, and the
 plugins here are gated on properties — all but the console, which is on whenever it is on the

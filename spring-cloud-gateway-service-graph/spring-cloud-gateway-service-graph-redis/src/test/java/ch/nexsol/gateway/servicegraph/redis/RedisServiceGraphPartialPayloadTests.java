@@ -16,6 +16,7 @@
 
 package ch.nexsol.gateway.servicegraph.redis;
 
+import ch.nexsol.gateway.commons.redis.FakeRedis;
 import ch.nexsol.gateway.servicegraph.GraphEdge;
 import ch.nexsol.gateway.servicegraph.ServiceGraphSnapshot;
 import ch.nexsol.gateway.servicegraph.autoconfigure.ServiceGraphAutoConfiguration;
@@ -44,6 +45,11 @@ class RedisServiceGraphPartialPayloadTests {
 				AutoConfigurations.of(RedisServiceGraphAutoConfiguration.class, ServiceGraphAutoConfiguration.class))
 		.withBean(ReactiveStringRedisTemplate.class, () -> this.redis.template)
 		.withPropertyValues("spring.cloud.gateway.server.webflux.service-graph.provider=redis");
+
+	@Test
+	void publishesWithoutAJackson2MapperBean() {
+		this.runner.run((context) -> assertThat(context).hasSingleBean(RedisServiceGraphPublisher.class));
+	}
 
 	@Test
 	void readsAnEdgeWithoutOneOfItsFiguresAsZero() {

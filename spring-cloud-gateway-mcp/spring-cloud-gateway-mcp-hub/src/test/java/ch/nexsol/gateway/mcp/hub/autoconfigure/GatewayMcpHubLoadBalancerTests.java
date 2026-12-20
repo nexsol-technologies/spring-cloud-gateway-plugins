@@ -17,6 +17,7 @@
 package ch.nexsol.gateway.mcp.hub.autoconfigure;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
@@ -54,7 +55,9 @@ import org.springframework.cloud.gateway.route.RouteDefinition;
 import org.springframework.cloud.gateway.route.RouteDefinitionLocator;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.reactive.server.WebTestClient;
+import org.springframework.web.reactive.function.client.WebClient;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 
 /**
@@ -78,7 +81,11 @@ class GatewayMcpHubLoadBalancerTests {
 			{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"petstore__list_pets","arguments":{"limit":3}}}""";
 
 	// The service and the gateway in one server: the contract under the service, the
-	// operation under the prefix the gateway serves the service at.
+	// operation under the prefix the gateway serves the service at. Under /echo it
+	// answers
+	// the path and query it was asked for: Netty reads the request line one byte to a
+	// character, and the client sends a character it was given unencoded as UTF-8, so the
+	// bytes are put back together.
 	private final DisposableServer server = HttpServer.create()
 		.host("localhost")
 		.port(0)
@@ -88,7 +95,10 @@ class GatewayMcpHubLoadBalancerTests {
 						.sendString(Mono.just(PETSTORE)))
 			.get("/petstore/pets",
 					(request, response) -> response.header("Content-Type", MediaType.APPLICATION_JSON_VALUE)
-						.sendString(Mono.just("[{\"name\":\"Rex\"}]"))))
+						.sendString(Mono.just("[{\"name\":\"Rex\"}]")))
+			.get("/echo/{file}",
+					(request, response) -> response.sendString(Mono.just(
+							new String(request.uri().getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8)))))
 		.bindNow();
 
 	private final ReactiveWebApplicationContextRunner runner = new ReactiveWebApplicationContextRunner()
@@ -136,6 +146,32 @@ class GatewayMcpHubLoadBalancerTests {
 				.jsonPath("$.result.isError")
 				.isEqualTo(false);
 		});
+	}
+
+	@Test
+	void asksTheServiceForAQueryHoldingBrackets() {
+		assertThat(asked("lb://petstore/echo/docs?filter[x]=1")).isEqualTo("/echo/docs?filter[x]=1");
+	}
+
+	@Test
+	void asksTheServiceForAPathHoldingAnAccent() {
+		assertThat(asked("lb://petstore/echo/café.json")).isEqualTo("/echo/café.json");
+	}
+
+	@Test
+	void leavesAnEncodedCharacterAsItIs() {
+		assertThat(asked("lb://petstore/echo/docs?group=a%20b%2Fc")).isEqualTo("/echo/docs?group=a%20b%2Fc");
+	}
+
+	private String asked(String url) {
+		String[] asked = new String[1];
+		this.runner.run((context) -> asked[0] = context.getBean("gatewayMcpHubWebClient", WebClient.class)
+			.get()
+			.uri(URI.create(url))
+			.retrieve()
+			.bodyToMono(String.class)
+			.block());
+		return asked[0];
 	}
 
 	private static WebTestClient.ResponseSpec call(AssertableReactiveWebApplicationContext context, String body) {

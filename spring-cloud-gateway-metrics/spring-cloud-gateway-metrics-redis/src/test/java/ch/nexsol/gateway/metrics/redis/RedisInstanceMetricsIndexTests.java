@@ -19,6 +19,7 @@ package ch.nexsol.gateway.metrics.redis;
 import java.util.List;
 
 import ch.nexsol.gateway.commons.InstanceIdentity;
+import ch.nexsol.gateway.commons.redis.FakeRedis;
 import ch.nexsol.gateway.metrics.InstanceMetric;
 import ch.nexsol.gateway.metrics.InstanceMetric.InstanceInstrumentation;
 import ch.nexsol.gateway.metrics.InstanceMetric.JvmStats;

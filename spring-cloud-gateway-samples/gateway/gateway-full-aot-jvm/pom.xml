@@ -11,7 +11,7 @@
 	</parent>
 	<artifactId>sample-gateway-full-aot-jvm</artifactId>
 	<name>sample-gateway-full-aot-jvm</name>
-	<description>Gateway sample built with Spring ahead-of-time processing on the JVM</description>
+	<description>Gateway sample built with Spring ahead-of-time processing on the JVM, and for the JDK class data sharing and AOT caches</description>
 
 	<dependencies>
 		<dependency>

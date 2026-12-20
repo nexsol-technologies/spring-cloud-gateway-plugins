@@ -17,6 +17,7 @@
 package ch.nexsol.gateway.servicegraph.redis;
 
 import ch.nexsol.gateway.commons.InstanceIdentity;
+import ch.nexsol.gateway.commons.redis.FakeRedis;
 import ch.nexsol.gateway.servicegraph.LocalServiceGraphSource;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
