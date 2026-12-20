@@ -51,6 +51,6 @@ is declared in this sample.
 
 Two tenants, `local` and `local2`, are declared in
 [`application.yml`](src/main/resources/application.yml), both on the same authorization server
-since the sample only runs one. The sample's own chain uses `oauth2.jwt(...)`, which does not
-consult the plugin's tenant resolver — see
+since the sample only runs one. The sample's own chain hands the plugin's resolver to
+`oauth2ResourceServer`, which is what makes the tenants count — see
 [Resource server: authorities and tenants](../../../spring-cloud-gateway-oauth2/README.md#resource-server-authorities-and-tenants).

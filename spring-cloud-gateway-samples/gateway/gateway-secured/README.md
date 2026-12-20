@@ -36,7 +36,7 @@ $ TOKEN=$(curl -s -u messaging-client:secret \
 | http://localhost:8211/public/sample | `public: true` in [`public-routes.yaml`](src/main/resources/gateway-routes/public-routes.yaml) | `200` without a token |
 | http://localhost:8211/private/sample | The application chain: same file, same backend, no flag | `401` without a token |
 | http://localhost:8211/secured/sample | `AuthorizationToken` (oauth2): the token's `iss` is the sample authorization server | `200` with `$TOKEN` |
-| http://localhost:8211/secured-read/sample | `Authorization` (filters): the principal holds the `READ` authority | `403` with `$TOKEN`, which carries no user role |
+| http://localhost:8211/secured-read/sample | `Authorization` (filters): the principal holds the `READ` authority | `403` with `$TOKEN`, which carries no user role; let through with a token of the user `user`, whose `roles` claim holds `READ` |
 | http://localhost:8211/ui/routes | The console, open | The routes of both sources, properties and files |
 
 ```console
@@ -53,6 +53,9 @@ reads the **authorities** Spring Security ended up with, whatever produced them:
 Basic credentials in [gateway-filters](../gateway-filters/README.md). `/secured-read/**` asks for
 a bare `READ` because JWT authorities carry no `ROLE_` prefix — see
 [Mapping claims to authorities](../../../spring-cloud-gateway-oauth2/README.md#mapping-claims-to-authorities).
+That mapping only applies because the sample's chain hands the plugin's resolver to
+`oauth2ResourceServer` — see
+[Resource server: authorities and tenants](../../../spring-cloud-gateway-oauth2/README.md#resource-server-authorities-and-tenants).
 
 Every response, the `401`s included, carries an `x-correlation-id` header with the traceId of the
 exchange.
