@@ -539,6 +539,7 @@ spring.cloud.gateway.server.webflux:
   metrics:
     enabled: false
     instance.enabled: false
+  service-graph.enabled: false
   pentest.passive.enabled: false
   mcp.enabled: false
   mcp.hub.enabled: false
