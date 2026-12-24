@@ -47,6 +47,12 @@ Excluding an entry without carrying it does not work: Logback alone needs a hund
 members at the first log line. Once a repository release carries the fix, delete the three files
 and the three exclusions.
 
+The `netty-common` file is the repository's entry for Netty `4.2.19.Final`. Its conditions name
+Netty's anonymous classes by number (`PlatformDependent0$5`), and those numbers move between Netty
+lines: when Spring Boot brings a new Netty, copy the matching entry again. A copy of the `4.1`
+entry leaves `java.nio.Bits.UNALIGNED` unregistered, and the image dies at start-up with a
+`MissingReflectionRegistrationError`.
+
 The `main` method sets `io.netty.noUnsafe=false` when the application runs as an image, for the
 [Java 25 trap](../../../README.md#aot-and-native-image). `-H:+SharedArenaSupport` is no
 substitute: GraalVM 25.0.4 then fails to compile the Kafka client.
