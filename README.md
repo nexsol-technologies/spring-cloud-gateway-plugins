@@ -72,8 +72,7 @@ line and is never moved to another one:
 | --- | --- | --- | --- |
 | `1.24.x` | 4.2.Y | 2026.0.x | Current, developed on `main` |
 | `1.23.x` | 4.1.Y | 2025.1.x | Maintained on `spring_boot_4.1.x` |
-| `1.14.x` | 4.0.Y | 2025.1.x | Maintained on `spring_boot_4.0.x` |
-| `1.5.x` – `1.13.x`, `1.15.x` – `1.22.x` | 4.0.Y, 4.1.Y | 2025.1.x | End of life |
+| `1.5.x` – `1.22.x` | 4.0.Y, 4.1.Y | 2025.1.x | End of life |
 | `1.0.x` – `1.3.x` | 3.5.Y | 2025.0.x | End of life |
 
 ## AOT and native image
