@@ -1,0 +1,13 @@
+openapi: 3.0.3
+info: {title: t, version: '1'}
+paths:
+  /a/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+      - {name: q, in: query, schema: {type: string}}
+    get:
+      parameters: [{name: q, in: query, required: true, schema: {type: integer}}]
+    delete: {}
+components:
+  parameters:
+    Id: {name: id, in: path, required: true, schema: {type: string}}

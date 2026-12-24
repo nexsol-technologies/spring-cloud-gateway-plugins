@@ -18,7 +18,7 @@ services:
       retries: 5
 
   prometheus:
-    image: prom/prometheus:v3.1.0
+    image: prom/prometheus:v3.17.0
     container_name: gateway-metrics-prometheus
     # 9091, so it does not collide with the 'auth-server' sample on 9090.
     ports:

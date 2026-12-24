@@ -15,7 +15,8 @@ and the source reading what this instance counted.
 
 ## Configuration
 
-See the [plugin README](../README.md) — the properties are shared by every source.
+All properties are under `spring.cloud.gateway.server.webflux.service-graph`, shared by every
+source: see the [plugin README](../README.md#configuration).
 
 ## The contract
 
@@ -26,63 +27,59 @@ public interface ServiceGraphSource {
 ```
 
 A snapshot carries the `coverage` — what the graph covers, in words meant for a human — the
-`nodes` and the `edges`. Nodes are derived from the edges rather than declared, so a source
-only ever has to produce edges:
+`nodes` and the `edges`. A source only ever produces edges:
 
 ```java
 ServiceGraphSnapshot.of("3 instances, via Redis", edges);
 ```
 
-`of` sums everything joining the same two endpoints through the same route, orders by call
-count and derives the nodes. Every source needs it: the local one because calls are counted
-per outcome, a consolidating one because each instance reports the share it served.
+`of` lowercases the endpoints, sums everything joining the same two of them through the same
+route, orders by call count and derives the nodes. Every source needs it: the local one
+because calls are counted per outcome, a consolidating one because each instance reports the
+share it served.
 
-A source that cannot answer returns `ServiceGraphSnapshot.empty("…")` rather than failing —
-the graph is a read-only page, and no graph beats a broken gateway.
+A source that cannot answer returns `ServiceGraphSnapshot.empty("…")` with a coverage saying
+why, rather than failing.
 
-`GraphEdge` carries `calls` and `errors`, never a rate: a rate cannot be merged, and dividing
-before summing is how an average of averages goes wrong.
+`GraphEdge` carries `calls`, `clientErrors` (4xx, `0` from a source that cannot tell) and
+`errors` (5xx), never a rate: a rate cannot be merged. `routeId` is `null` when the source
+does not know the route.
 
-The node kind is derived, never declared — an endpoint the gateway routed to is a `SERVICE`,
-one that only ever called is a `CALLER`. An endpoint doing both is one `SERVICE` node
-carrying the calls of both its sides, not two half-nodes.
+An endpoint the gateway routed to is a `SERVICE` node, one that only ever called is a
+`CALLER`. An endpoint doing both is one `SERVICE` node carrying the calls of both its sides.
 
 ## Counting
 
 `ServiceGraphFilter` is a `GlobalFilter` at `HIGHEST_PRECEDENCE`, so the count is taken
-around the whole chain. A `GlobalFilter` and not a `WebFilter` on purpose: an edge needs a
-route at its far end, and a request the gateway answered itself has none.
+around the whole chain, and only routed exchanges reach it. What it counts, and under which
+tags, is in [What is counted](../README.md#what-is-counted).
 
-A call that failed is counted with the outcome of the status the client is answered with: an
-upstream that refused the connection or timed out is a `server-error`, a request the gateway
-rejected a `client-error`.
+A failed call is counted before the failure is propagated, with the status the client will be
+answered with (`ExchangeStatus`): a `ResponseStatusException` or a `@ResponseStatus`
+exception gives its own, any other failure a 500.
 
-The far end is named after what the route targets. `targetService` reads the URI, so
-`lb://orders` is `orders` and `http://orders` is `orders` too — the gateway normalises a
-declared URI to an explicit default port, and a node named `orders:80` would be the same
-service under a second name.
+`targetService` drops the default port of the scheme because the gateway adds it: a route
+declared `http://orders` is normalised to `http://orders:80`, and a node named `orders:80`
+would be the same service under a second name.
 
 Losing an edge never costs a response: a failure while counting is logged at debug and
-swallowed, and an application publishing no metrics has no `MeterRegistry`, so the filter
-simply passes the exchange through.
+swallowed, and an application with no `MeterRegistry` has the exchange passed through
+uncounted.
 
-`RouteExclusions` is applied here and only here — excluding at read time would leave the
-series behind. A route with no id is excluded by the same check, since an edge has to name
-what it reached.
-
-## Naming the caller
+`RouteExclusions` is applied here and only here. A route with no id is excluded by the same
+check, since an edge has to name what it reached.
 
 `CallerResolver` reads the first configured claim carrying a value, then the configured
-header, then reports `unknown` — or the header first when `caller.header-first` is on. The
-result is capped to `caller.max` distinct names, everything past it counted under `_other_`.
-
-The check and the insertion behind that cap are not atomic, so a burst of new callers can
-name a handful more than the maximum. Deliberate: the guard bounds the number of series
-rather than being exact, and locking the data path of every request would cost more than the
-few extra names.
+header, then reports `unknown` — or the header first when `caller.header-first` is on — and
+caps the result as described in [Naming the caller](../README.md#naming-the-caller).
 
 ## The local source
 
 `LocalServiceGraphSource` reads the counters of the running instance and reports them under
 `this instance only (<instance-id>)`. Its `read()` is public, so a provider consolidating
 several instances reuses the local reading as its own contribution.
+
+## Sample
+
+[gateway-full](../../spring-cloud-gateway-samples/gateway/gateway-full/README.md) — port
+`8181`.

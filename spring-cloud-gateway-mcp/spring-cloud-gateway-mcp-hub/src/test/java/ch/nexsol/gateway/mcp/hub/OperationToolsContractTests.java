@@ -20,8 +20,8 @@ import java.math.BigInteger;
 import java.net.URI;
 import java.util.Map;
 
+import ch.nexsol.gateway.commons.openapi.OpenApiDocumentReader;
 import io.swagger.v3.oas.models.OpenAPI;
-import io.swagger.v3.parser.OpenAPIV3Parser;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -72,7 +72,7 @@ class OperationToolsContractTests {
 				{"openapi":"3.0.3","info":{"title":"T","version":"1"},"paths":{"/things":{"get":{
 				"operationId":"listThings","parameters":[%s],
 				"responses":{"200":{"description":"ok"}}}}}}""".formatted(parameters);
-		return new OpenAPIV3Parser().readContents(contract, null, null).getOpenAPI();
+		return OpenApiDocumentReader.parse(contract);
 	}
 
 }

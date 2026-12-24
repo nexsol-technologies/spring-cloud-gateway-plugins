@@ -3,8 +3,8 @@
 Serves the gateway to an agent over the Model Context Protocol. What the console shows a
 person, an MCP client reads as tools — the routes and where each came from, their traffic, the
 OWASP findings raised on them — and, with the hub module, every API the gateway fronts, each
-call routed through the gateway as the caller. One endpoint, governed like every other
-endpoint of the plugins.
+call routed through the gateway as the caller. Both modules serve their tools on the one `/mcp`
+endpoint the server module secures.
 
 ## Modules
 

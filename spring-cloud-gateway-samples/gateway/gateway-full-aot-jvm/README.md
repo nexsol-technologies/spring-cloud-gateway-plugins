@@ -1,9 +1,9 @@
 # gateway-full-aot-jvm
 
-Every plugin that contributes ahead-of-time hints, built for the two ahead-of-time builds that
-stay on the JVM — port `8222`: **Spring ahead-of-time processing**, which generates the bean
-definitions at build time and replays them at start-up, and a JDK **AOT cache**, which records
-what a first run loaded and replays it on the next. The two stack.
+The plugins built for the two ahead-of-time builds that stay on the JVM — port `8222`: **Spring
+ahead-of-time processing**, which generates the bean definitions at build time, and a JDK **AOT
+cache**, which records what a first run loaded and replays it on the next. The two stack. No
+registry, Redis, Kafka or authorization server is needed.
 
 ## Run it
 
@@ -20,12 +20,9 @@ java -Dspring.aot.enabled=true -jar sample-gateway-full-aot-jvm-*.jar
 ```
 
 `process-aot` is bound in this module's `pom.xml`, so `package` generates the sources; the
-property is what makes the run use them. Without it the same jar starts the ordinary way.
-
-**The conditions are evaluated during the build, not at start-up.** Every plugin of this
-repository is gated on a property, so a jar processed with `metrics.provider=redis` cannot be
-switched to `prometheus` afterwards: build with the profile and the properties the application
-will run with.
+property is what makes the run use them. Without it the same jar starts the ordinary way. The
+conditions are evaluated during the build — see
+[AOT and native image](../../../README.md#aot-and-native-image).
 
 ### JDK AOT cache
 
@@ -38,13 +35,12 @@ java -XX:AOTCacheOutput=gateway.aot -jar sample-gateway-full-aot-jvm-*.jar \
 java -XX:AOTCache=gateway.aot -jar sample-gateway-full-aot-jvm-*.jar
 ```
 
-The one-step `-XX:AOTCacheOutput` needs **JDK 25** (JEP 514); JDK 24 has the cache but only as the
-two-step `-XX:AOTMode=record`, then `-XX:AOTMode=create`. On an older JDK the
-equivalent is the two-step AppCDS: `-XX:ArchiveClassesAtExit=gateway.jsa`, then
-`-XX:SharedArchiveFile=gateway.jsa`.
+The one-step `-XX:AOTCacheOutput` needs **JDK 25** (JEP 514); JDK 24 has the cache only as the
+two-step `-XX:AOTMode=record`, then `-XX:AOTMode=create`; an older JDK has AppCDS,
+`-XX:ArchiveClassesAtExit=gateway.jsa`, then `-XX:SharedArchiveFile=gateway.jsa`.
 
-The cache holds the loaded classes, nothing else, so it is rebuilt whenever the application or
-its dependencies change — a stale cache is ignored, not honoured.
+Rebuild the cache whenever the application or its dependencies change: a stale cache is
+ignored.
 
 To stack the two, pass `-Dspring.aot.enabled=true` to both the training run and the run that
 reads the cache.
@@ -74,10 +70,7 @@ The actuator's gateway endpoints, the metrics, the audit tail and the findings s
 sample's one user, `sample` / `sample`; the home page, the login page and the passive-scan
 readings are open.
 
-Nothing else is needed: the sample carries no registry, Redis, Kafka or authorization server,
-so it starts on its own.
-
-The generated metadata is worth a look too — it is the same file a native image is built from:
+The generated metadata, from `target`, is the file a native image is built from:
 
 ```console
 cat spring-aot/main/resources/META-INF/native-image/*/*/reachability-metadata.json

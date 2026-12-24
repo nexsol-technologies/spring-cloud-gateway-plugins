@@ -36,8 +36,8 @@ import tools.jackson.databind.JsonNode;
  * The JSON schemas of one contract, compiled once each and held against the instances the
  * validators build from a request or a response.
  * <p>
- * The validator reads Jackson 3 trees, while Swagger renders a schema as a Jackson 2
- * tree: a schema crosses over as JSON text, once, when it is compiled.
+ * A schema crosses over from Swagger to the validator as JSON text, once, when it is
+ * compiled.
  */
 final class CompiledSchemas {
 

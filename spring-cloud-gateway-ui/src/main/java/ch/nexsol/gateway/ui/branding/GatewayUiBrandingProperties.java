@@ -36,7 +36,7 @@ public class GatewayUiBrandingProperties {
 	/**
 	 * The logo replacing the lockup on the login page and on the home page: a path the
 	 * application serves, starting with {@code /}, or an absolute URL. Both pages scale
-	 * it to fit 280 by 80 CSS pixels, so a landscape drawing reads best.
+	 * it to fit 280 by 120 CSS pixels.
 	 */
 	private String logo;
 

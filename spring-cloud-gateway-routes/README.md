@@ -33,7 +33,11 @@ mixes with the others.
 </dependency>
 ```
 
-## Public routes
+## Combining sources
+
+The definitions of every source reach the route table together, sorted by `order`. A route id
+declared by more than one source is **not** deduplicated: both routes exist, and the one with
+the lowest order is matched first.
 
 Whatever the source, a route whose metadata carries `public: true` is exempted from Spring
 Security by [`-security`](spring-cloud-gateway-routes-security/README.md).
@@ -51,17 +55,17 @@ them:
 management.endpoints.web.exposure.include: refresh, busrefresh
 ```
 
-The `/refresh` support is provided once, in `-core`: a shared listener reloads **all**
-refreshable locators on `RefreshScopeRefreshedEvent`, re-reading each source from scratch
-rather than rebuilding the gateway from a cached snapshot. It is wired only when
-`spring-cloud-context` is on the classpath — i.e. whenever the gateway is itself a Config
-Server client — and degrades gracefully otherwise.
+`-core` reloads **all** of them on `RefreshScopeRefreshedEvent`, re-reading each source from
+scratch. The gateway starter brings `spring-cloud-context`, so this is always wired; the
+endpoints themselves need Spring Boot Actuator, and `busrefresh` needs Spring Cloud Bus.
 
-A reload that reads the same definitions changes nothing: the gateway does not rebuild its
-route table, and a route declared without an `id` keeps the one it was given.
+* A reload that reads the same definitions changes nothing: the gateway does not rebuild its
+  route table, and a route declared without an `id` keeps the one it was given.
+* A reload that fails is logged and the previous routes are kept. The OpenAPI source isolates
+  each contract instead, see
+  [its reloading section](spring-cloud-gateway-routes-openapi/README.md#reloading).
 
-> The `database` source is not cached: it reads on demand and always reflects the latest
-> state, so it needs none of this.
+The `database` source is not cached: it reads on demand, so it needs none of this.
 
 ## Sample
 

@@ -127,9 +127,8 @@ What a client can read into its context without a tool call, as JSON.
 
 ## Securing the endpoint
 
-`/mcp` hands out the route table and the findings in one call. With Spring Security on the
-classpath the plugin secures it itself: a principal is required, no CSRF token, and an
-anonymous call is answered `401`. Two credentials pass:
+With Spring Security on the classpath the plugin secures `/mcp` itself: a principal is
+required, no CSRF token, and an anonymous call is answered `401`. Two credentials pass:
 
 | Credential | Validated against |
 | --- | --- |
@@ -148,16 +147,15 @@ spring.cloud.gateway.server.webflux.mcp.security:
 
 The issuer is asked for its keys on the first token that arrives, never at start-up. A Bearer
 token needs `spring-security-oauth2-resource-server` and `spring-security-oauth2-jose` on the
-classpath: without them the chain answers Basic alone, and does not start when the issuer was
-all it had to authenticate against. The
-chain covers the endpoints of the protocol in force and the metadata of
-[OAuth discovery](#oauth-discovery), which stays open; everything else is left to the chains of
-the application. `...mcp.security-chain-enabled=false` turns it off, and a bean named
+classpath: without them the chain answers Basic alone. The chain covers the endpoints of the
+protocol in force and the metadata of [OAuth discovery](#oauth-discovery), which stays open;
+everything else is left to the chains of the application.
+`...mcp.security-chain-enabled=false` turns it off, and a bean named
 `gatewayMcpSecurityWebFilterChain` replaces it.
 
 The chain answers ahead of the chains of the application: a rule the application wrote for
 `/mcp` in a chain of its own is no longer reached. Whoever may call `/mcp` may call every tool
-it serves, the ones that change the gateway included, so say here which callers those are:
+it serves, the write tools included, so restrict the callers here:
 
 ```yaml
 spring.cloud.gateway.server.webflux.mcp.security:
@@ -170,28 +168,26 @@ spring.cloud.gateway.server.webflux.mcp.security:
 
 A caller holding none of them is answered `403`.
 
-Two conditions keep this plugin from making a gateway *less* safe by being added to it:
+The chain is not declared in two cases
+([the shared rule](../../spring-cloud-gateway-commons/README.md#securing-the-paths-without-the-console)):
 
-* **It backs off when no other `SecurityWebFilterChain` exists.** Spring Security serves its
-  own "everything authenticated" chain as long as there is none, and that chain already covers
-  `/mcp`. Replacing it with one matching `/mcp` alone would leave every other path unguarded.
-  A gateway relying on that default keeps it, with its user; the local user above applies once
-  the application declares a chain of its own.
-* **It backs off when there is nothing to authenticate against** — no local user or issuer
-  above, and no user directory, authentication manager or decoder in the application. A blank
-  value is no value.
+* **No other `SecurityWebFilterChain` exists.** Spring Security's own "everything
+  authenticated" chain then already covers `/mcp`, and a chain matching `/mcp` alone would
+  displace it and leave every other path unguarded. A gateway relying on that default keeps it,
+  with its user; the local user above applies once the application declares a chain of its own.
+* **There is nothing to authenticate against** — no local user or issuer above, and no user
+  directory, authentication manager or decoder in the application. A blank value is no value.
 
 What is named can still leave the chain with no way through: an issuer without the JWT jars,
-or several `ReactiveJwtDecoder` beans with no `@Primary` among them, which the chain cannot
-choose between. With nothing else to authenticate against, the gateway does not start and says
-what to fix, rather than answer `401` to everyone or leave `/mcp` to chains that do not cover
-it. With a local user as well, it starts and accepts Basic alone.
+or several `ReactiveJwtDecoder` beans with no `@Primary` among them. With nothing else to
+authenticate against, the gateway does not start and says what to fix; with a local user as
+well, it starts and accepts Basic alone.
 
 ### With the console
 
-An MCP client presents credentials of its own — a token it obtained, a user it was configured
-with — and never goes through the login of the [console](../../spring-cloud-gateway-ui/README.md).
-So on a gateway running both, who answers `/mcp` depends on what this plugin is given:
+An MCP client presents credentials of its own and never goes through the login of the
+[console](../../spring-cloud-gateway-ui/README.md). On a gateway running both, who answers
+`/mcp` depends on what this plugin is given:
 
 | `...mcp.security` names | Chain answering `/mcp` | What applies |
 | --- | --- | --- |
@@ -203,9 +199,9 @@ anything reachable.
 
 ## OAuth discovery
 
-Once an issuer is known — the endpoint's own, else the console's, else the application's, or
-the ones named under `...mcp.security.oauth2.authorization-servers` — a client without a token is told
-where to obtain one, the way the MCP specification says:
+Once an issuer is known — see `...mcp.security.oauth2.authorization-servers` above for the
+order — a client without a token is told where to obtain one, the way the MCP specification
+says:
 
 1. The `401` of `/mcp` carries `WWW-Authenticate: Bearer resource_metadata="https://<gateway>/.well-known/oauth-protected-resource/mcp"`.
    A chain that challenged for Basic keeps that challenge, after the Bearer one.
@@ -219,14 +215,13 @@ where to obtain one, the way the MCP specification says:
 Under `spring.webflux.base-path`, the `resource` and the URL of the document are derived with
 it: `https://<gateway>/<base-path>/mcp` and
 `https://<gateway>/<base-path>/.well-known/oauth-protected-resource/mcp`. A `resource` named
-under `...mcp.security.oauth2.resource` is published at the place RFC 9728 gives it, the
-well-known path inserted between its host and its path, which is for whatever stands in front
-of the gateway to route.
+under `...mcp.security.oauth2.resource` is published where RFC 9728 puts it — the well-known
+path inserted between its host and its path — and whatever stands in front of the gateway has
+to route that path to it.
 
-The token is validated by the chain governing `/mcp`: the plugin's, under
-`...mcp.security.oauth2.resourceserver.jwt.issuer-uri` plus `...audiences`, or the console's under
-`...ui.security.oauth2.resourceserver.jwt.issuer-uri` plus `...audiences`, so that a token the
-issuer handed out for another service is refused.
+The token is validated by the chain governing `/mcp` — the plugin's or the console's, each
+with its `issuer-uri` and `audiences` — so a token the issuer handed out for another service is
+refused.
 
 ### What the issuer must allow
 
@@ -329,5 +324,5 @@ The [sample](#sample) shows the HTTP Basic variant, and the same calls over `cur
 ## Sample
 
 [gateway-mcp](../../spring-cloud-gateway-samples/gateway/gateway-mcp/README.md), on port 8215.
-The three [ahead-of-time samples](../../spring-cloud-gateway-samples/README.md#ahead-of-time-builds)
+The two [ahead-of-time samples](../../spring-cloud-gateway-samples/README.md#ahead-of-time-builds)
 carry the plugin as well.

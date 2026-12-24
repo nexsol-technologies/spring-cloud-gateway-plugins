@@ -20,9 +20,8 @@ import java.net.URI;
 import java.util.List;
 import java.util.Map;
 
+import ch.nexsol.gateway.commons.openapi.OpenApiDocumentReader;
 import io.swagger.v3.oas.models.OpenAPI;
-import io.swagger.v3.parser.OpenAPIV3Parser;
-import io.swagger.v3.parser.core.models.ParseOptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -149,9 +148,7 @@ class OperationToolsReferenceTests {
 				"operationId":"createThing",%s
 				"responses":{"200":{"description":"ok"}}}}},"components":{%s}}""".formatted(version, operation,
 				components);
-		ParseOptions options = new ParseOptions();
-		options.setResolve(true);
-		OpenAPI read = new OpenAPIV3Parser().readContents(contract, null, options).getOpenAPI();
+		OpenAPI read = OpenApiDocumentReader.parse(contract);
 		return OperationTools.of("svc", read, BASE, true, false).get(0);
 	}
 

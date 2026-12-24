@@ -8,12 +8,15 @@ own — port `8202`.
 ```console
 # from spring-cloud-gateway-samples/auth-server
 mvn spring-boot:run
+# from spring-cloud-gateway-samples/service-a
+mvn spring-boot:run
 # from here
 mvn spring-boot:run
 ```
 
-The [`auth-server`](../../auth-server) sample on `:9090` is required: the gateway fetches its
-issuer metadata and validates every token against it.
+The [`auth-server`](../../auth-server) sample on `:9090` is required: the gateway validates every
+token against it. `service-a` on `:8080` answers the `token` routes once a request is let through;
+the `exchange` route needs an internet connection to reach httpbin.org.
 
 ```console
 $ TOKEN=$(curl -s -u messaging-client:secret \
@@ -23,43 +26,31 @@ $ TOKEN=$(curl -s -u messaging-client:secret \
 
 ## What to look at
 
-### AuthorizationToken
-
-Validates the access token against the rules declared on the route, and answers `403` when they
-are not met.
-
-| Url | Rule | Verdict |
+| Url | Shows | Verdict |
 | --- | --- | --- |
-| http://localhost:8202/token/sample | `issuers: http://localhost:9090` | Passes — the token comes from that issuer |
-| http://localhost:8202/token-ko/sample | `issuers: https://another-issuer.example.org` | `403` |
-| http://localhost:8202/token-roles/sample | `$.roles` must contain `READ` | `403` for a client_credentials token, which carries no user role |
+| http://localhost:8202/token/sample | `AuthorizationToken`, `issuers: http://localhost:9090` | Passes — the token comes from that issuer |
+| http://localhost:8202/token-ko/sample | `AuthorizationToken`, `issuers: https://another-issuer.example.org` | `403` |
+| http://localhost:8202/token-roles/sample | `AuthorizationToken`, `$.roles` must contain `READ` | `403` for a client_credentials token |
+| http://localhost:8202/exchange/headers | `BasicAuthExchangeToAccessToken` | httpbin.org echoes the Bearer that replaced the Basic credentials |
 
 ```console
 $ curl -H "Authorization: Bearer $TOKEN" http://localhost:8202/token-ko/sample -o /dev/null -w '%{http_code}\n'
 403
-```
 
-The `token-roles` route is the one an authorization_code token satisfies: the sample
-authorization server stamps a `roles` claim built from the **authenticated user's**
-authorities, so `user:user` produces `roles: ["READ"]` while a client has none.
-
-### BasicAuthExchangeToAccessToken
-
-A request carrying the Basic credentials of a configured client has them exchanged for a Bearer
-token before being forwarded. httpbin.org echoes the headers it received, which is the proof:
-
-```console
 $ curl -u messaging-client:secret http://localhost:8202/exchange/headers | jq '.headers.Authorization'
 "Bearer eyJraWQiOi..."
 ```
 
-The token is cached until its `exp` claim, so the authorization server is not called again on
-the next request. The plugin contributes the security chain matching those requests itself —
-nothing about it is declared in this sample.
+The sample authorization server stamps a `roles` claim built from the authenticated **user's**
+authorities, without their `ROLE_` prefix: a token obtained for `user:user` through
+authorization_code carries `roles: ["READ"]` and passes `token-roles`; a client_credentials token
+carries no role.
 
-### Multitenancy
+The security chain matching the exchanged requests is contributed by the plugin; nothing about it
+is declared in this sample.
 
-Two tenants are declared in [`application.yml`](src/main/resources/application.yml), `local`
-and `local2`. They point at the same authorization server, since the sample only runs one; in a
-real deployment each tenant keeps its own, and a request is validated against the settings of
-the tenant that issued its token.
+Two tenants, `local` and `local2`, are declared in
+[`application.yml`](src/main/resources/application.yml), both on the same authorization server
+since the sample only runs one. The sample's own chain hands the plugin's resolver to
+`oauth2ResourceServer`, which is what makes the tenants count — see
+[Resource server: authorities and tenants](../../../spring-cloud-gateway-oauth2/README.md#resource-server-authorities-and-tenants).

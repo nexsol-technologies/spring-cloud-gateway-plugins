@@ -16,16 +16,15 @@
 
 package ch.nexsol.gateway.routes.openapi;
 
+import ch.nexsol.gateway.commons.openapi.OpenApiDocumentReader;
+import ch.nexsol.gateway.commons.openapi.OpenApiReadException;
 import io.swagger.v3.oas.models.OpenAPI;
-import io.swagger.v3.parser.OpenAPIV3Parser;
-import io.swagger.v3.parser.core.models.ParseOptions;
-import io.swagger.v3.parser.core.models.SwaggerParseResult;
 
 import org.springframework.util.StringUtils;
 
 /**
- * {@link OpenApiSpecLoader} backed by {@link OpenAPIV3Parser}, resolving {@code $ref}
- * references so that operations and paths are fully materialised.
+ * {@link OpenApiSpecLoader} backed by {@link OpenApiDocumentReader}, resolving
+ * {@code $ref} references so that operations and paths are fully materialised.
  */
 public class DefaultOpenApiSpecLoader implements OpenApiSpecLoader {
 
@@ -34,14 +33,13 @@ public class DefaultOpenApiSpecLoader implements OpenApiSpecLoader {
 		if (!StringUtils.hasText(specUrl)) {
 			throw new OpenApiRouteException("An OpenAPI source is missing its 'spec-url'");
 		}
-		ParseOptions options = new ParseOptions();
-		options.setResolve(true);
-		SwaggerParseResult result = new OpenAPIV3Parser().readLocation(specUrl, null, options);
-		if (result == null || result.getOpenAPI() == null) {
-			String messages = (result != null) ? String.valueOf(result.getMessages()) : "no result";
-			throw new OpenApiRouteException("Unable to parse OpenAPI document at '" + specUrl + "': " + messages);
+		try {
+			return OpenApiDocumentReader.read(specUrl);
 		}
-		return result.getOpenAPI();
+		catch (OpenApiReadException ex) {
+			throw new OpenApiRouteException("Unable to parse OpenAPI document at '" + specUrl + "': " + ex.getMessage(),
+					ex);
+		}
 	}
 
 }

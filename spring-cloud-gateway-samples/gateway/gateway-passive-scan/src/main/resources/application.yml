@@ -18,8 +18,10 @@ spring.cloud.gateway.server.webflux.pentest.passive:
   # is a deliberate act. Here it is on for the sample.
   enabled: true
   body:
-    # Response body capture is what lets verbose-error and excessive-data-exposure run. It
-    # buffers a bounded prefix of each response, so it is opt-in and capped.
+    # Response body capture is what lets the five scanners reading the body run:
+    # verbose-error, excessive-data-exposure, token-in-response, graphql-introspection and
+    # directory-listing. It buffers a bounded prefix of each response, so it is opt-in and
+    # capped.
     enabled: true
     max-bytes: 65536
   # Empty include runs every scanner; narrow it with include/exclude by scanner id, e.g.

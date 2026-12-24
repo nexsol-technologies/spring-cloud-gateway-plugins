@@ -19,9 +19,10 @@ package ch.nexsol.gateway.sample.secured;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
-import org.springframework.security.config.Customizer;
+import org.springframework.security.authentication.ReactiveAuthenticationManagerResolver;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.web.server.SecurityWebFilterChain;
+import org.springframework.web.server.ServerWebExchange;
 
 /**
  * Gateway sample combining the three plugins a secured gateway uses together:
@@ -44,16 +45,22 @@ public class SecuredGatewayApplication {
 	 * covers — those requests are served by the chain {@code routes-security} registers
 	 * ahead of this one and never reach it.
 	 * @param http the security configuration to build the chain from
+	 * @param authenticationManagerResolver the resolver the oauth2 plugin builds from the
+	 * trusted issuers and its claim mapping
 	 * @return the security filter chain
 	 */
 	@Bean
-	SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http) {
+	SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http,
+			ReactiveAuthenticationManagerResolver<ServerWebExchange> authenticationManagerResolver) {
 		http.csrf(ServerHttpSecurity.CsrfSpec::disable);
 		http.authorizeExchange((spec) -> {
 			spec.pathMatchers("/ui/**", "/actuator/**").permitAll();
 			spec.anyExchange().authenticated();
 		});
-		http.oauth2ResourceServer((oauth2) -> oauth2.jwt(Customizer.withDefaults()));
+		// Spring Security does not look the resolver up by itself. With jwt()
+		// instead, the token is validated by Boot's decoder and its authorities
+		// are only its scopes.
+		http.oauth2ResourceServer((oauth2) -> oauth2.authenticationManagerResolver(authenticationManagerResolver));
 		return http.build();
 	}
 

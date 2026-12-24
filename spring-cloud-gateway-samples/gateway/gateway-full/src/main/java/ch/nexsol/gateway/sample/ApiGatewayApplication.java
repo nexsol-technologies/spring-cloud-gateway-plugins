@@ -27,7 +27,7 @@ import org.springframework.cloud.gateway.config.GlobalCorsProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
-import org.springframework.security.config.Customizer;
+import org.springframework.security.authentication.ReactiveAuthenticationManagerResolver;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.core.userdetails.MapReactiveUserDetailsService;
 import org.springframework.security.core.userdetails.User;
@@ -39,6 +39,7 @@ import org.springframework.security.web.server.util.matcher.ServerWebExchangeMat
 import org.springframework.web.cors.reactive.CorsConfigurationSource;
 import org.springframework.web.cors.reactive.CorsWebFilter;
 import org.springframework.web.cors.reactive.UrlBasedCorsConfigurationSource;
+import org.springframework.web.server.ServerWebExchange;
 
 import static org.springframework.security.config.Customizer.withDefaults;
 
@@ -84,7 +85,8 @@ public class ApiGatewayApplication {
 
 	@Bean
 	@Order(3)
-	SecurityWebFilterChain oauthWebFilterChain(ServerHttpSecurity http) {
+	SecurityWebFilterChain oauthWebFilterChain(ServerHttpSecurity http,
+			ReactiveAuthenticationManagerResolver<ServerWebExchange> authenticationManagerResolver) {
 
 		http.cors(withDefaults());
 		http.csrf(ServerHttpSecurity.CsrfSpec::disable);
@@ -109,7 +111,10 @@ public class ApiGatewayApplication {
 		http.httpBasic(ServerHttpSecurity.HttpBasicSpec::disable);
 		http.exceptionHandling((handling) -> handling
 			.authenticationEntryPoint(new RedirectServerAuthenticationEntryPoint("/ui/login")));
-		http.oauth2ResourceServer((oauth2) -> oauth2.jwt(Customizer.withDefaults()));
+		// Spring Security does not look the resolver up by itself. With jwt()
+		// instead, every token is validated against the single issuer-uri, and the
+		// tenants are never consulted.
+		http.oauth2ResourceServer((oauth2) -> oauth2.authenticationManagerResolver(authenticationManagerResolver));
 		return http.build();
 	}
 

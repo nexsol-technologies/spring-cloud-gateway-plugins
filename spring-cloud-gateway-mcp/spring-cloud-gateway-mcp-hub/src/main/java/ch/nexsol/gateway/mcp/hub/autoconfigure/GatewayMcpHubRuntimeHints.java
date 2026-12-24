@@ -31,11 +31,11 @@ import org.springframework.core.io.DefaultResourceLoader;
  * Registers, for a native image, the reflection the contracts are turned into tools
  * through.
  * <p>
- * Each schema of a contract is converted to a map with the mapper swagger-core
- * configures, which reads the model reflectively and applies its mix-ins to it; Jackson
- * reads a mix-in's annotations off the mix-in class, reflectively too. springdoc, which
- * the OpenAPI hub brings, registers part of the model only: it leaves out schema
- * subclasses, enums and mix-ins the parser produces from an ordinary contract, such as a
+ * A contract is read into the model, and each of its schemas converted to a map, with the
+ * mapper swagger-core configures, which reaches the model reflectively and applies its
+ * mix-ins to it; Jackson reads a mix-in's annotations off the mix-in class, reflectively
+ * too. springdoc, which the OpenAPI hub brings, registers part of the model only: it
+ * leaves out schema subclasses, enums and mix-ins an ordinary contract needs, such as a
  * {@code format: time} string or a discriminator.
  * <p>
  * The tools follow the route table through an {@code @EventListener} whose condition,

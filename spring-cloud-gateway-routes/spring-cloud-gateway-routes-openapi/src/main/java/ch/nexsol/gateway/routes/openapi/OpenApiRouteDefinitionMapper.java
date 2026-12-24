@@ -186,10 +186,8 @@ public class OpenApiRouteDefinitionMapper {
 	 * an empty {@code security} requirement, which OpenAPI defines as overriding the
 	 * document-wide one, or the {@value #PUBLIC_EXTENSION} extension.
 	 * <p>
-	 * Only an operation-level override counts. The parser leaves a document-wide
-	 * {@code security: []} as a {@code null} list rather than an empty one, so a document
-	 * declaring everything open cannot be told from one saying nothing about
-	 * authentication at all, and nothing is flagged from either.
+	 * Only an operation-level override counts: nothing is flagged from a document-wide
+	 * {@code security: []}.
 	 * @param operation the operation to inspect
 	 * @return whether the operation is public
 	 */

@@ -72,11 +72,9 @@ Per source:
 ### A contract without its routes
 
 `mode: NO_ROUTE` declares a source so its contract joins the aggregated Swagger UI of
-[spring-cloud-gateway-hub-openapi](../../spring-cloud-gateway-hub-openapi/README.md), next to
-the services that plugin discovers on its own. That is the answer for a service whose routes
-are already declared elsewhere — by hand, by the discovery locator, in a route file, in the
-database — and `NO_ROUTE` is what keeps this plugin from adding a second set of routes in
-front of a backend that already has some.
+[spring-cloud-gateway-hub-openapi](../../spring-cloud-gateway-hub-openapi/README.md), for a
+service whose routes are already declared elsewhere — by hand, by the discovery locator, in a
+route file, in the database — without adding a second set of routes in front of it.
 
 ```yaml
 spring.cloud.gateway.server.webflux.routes-openapi:
@@ -90,14 +88,13 @@ spring.cloud.gateway.server.webflux.routes-openapi:
       path-prefix: /ALERT-SERVICE
 ```
 
-Only `id`, `spec-url` and `path-prefix` are read; the document is not even fetched by this
-plugin — that is the hub's business, when the console asks for it.
+Only `id`, `spec-url` and `path-prefix` are read, and this plugin does not fetch the document:
+the hub does, when the console asks for it.
 
 ## The two path settings
 
-Two services routinely declare the same paths — a book service and a billing service both
-exposing `/books` would collide on the gateway. `path-prefix` moves a contract aside, on the
-gateway side only:
+Two services exposing the same paths — `/books` on a book service and on a billing service —
+would collide on the gateway. `path-prefix` moves a contract aside, on the gateway side only:
 
 | | Side | Effect |
 | --- | --- | --- |
@@ -113,46 +110,38 @@ GET /book-service/books
                                                        GET /api/v3/books
 ```
 
-`RewritePath` rather than `StripPrefix`, so the route shown in the console names the prefix it
-removes instead of removing whatever segment sits first.
+`base-path` unset is derived from the path of the first `servers` entry of the contract (its
+host is ignored); `base-path: ""` adds no prefix at all.
 
-`base-path` unset is derived from the first `servers` entry of the contract (its path
-component; the server host is ignored); `base-path: ""` adds no prefix at all.
-
-When the [OpenAPI hub](../../spring-cloud-gateway-hub-openapi/README.md) is also present, the
-contract it serves advertises the gateway **with** the prefix, so "Try it out" calls
-`/book-service/books` and reaches the generated route.
+With the [OpenAPI hub](../../spring-cloud-gateway-hub-openapi/README.md) present, the contract
+it serves advertises the gateway **with** the prefix, so "Try it out" reaches the generated
+route.
 
 ## Validating the traffic against the same contract
 
-Generating routes from a contract validates nothing: the routes match the paths the contract
-declares, and whatever clients then send is forwarded as is. `validate: true` closes that gap
-by attaching the `OpenapiValidation` filter of
+Generating routes from a contract validates nothing: whatever clients send on those paths is
+forwarded as is. `validate: true` attaches the `OpenapiValidation` filter of
 [spring-cloud-gateway-openapi-validation](../../spring-cloud-gateway-openapi-validation/README.md),
-which must be on the classpath.
+which must be on the classpath. The filter is given the `spec-url` and the `path-prefix` of the
+source, and placed **ahead of every other filter**, so a request breaking the contract is denied
+before a retry or a rate limiter budget is spent on it.
 
-The filter is given the `spec-url` and the `path-prefix` of the source, so the two can never
-drift apart, and it is placed **ahead of every other filter** — a request breaking the
-contract is denied before a retry or a rate limiter budget has been spent on it.
-
-There is no metadata that turns validation on; `metadata` is only carried onto the generated
-route. To hold the traffic against a *different* document — a stricter contract, say — leave
-`validate` off and declare the filter yourself:
+No metadata turns validation on. To hold the traffic against a *different* document — a
+stricter contract, say — leave `validate` off and declare the filter yourself:
 
 ```yaml
       filters:
         - OpenapiValidation=classpath:openapi/bookstore-strict.yaml,/book-service
 ```
 
-What happens to a message that breaks its contract — denied, or forwarded and recorded — is
-configured per direction in the validation plugin, not here.
+What happens to a message that breaks its contract is configured in the validation plugin.
 
 ## Public routes from the contract
 
-The [routes-security](../spring-cloud-gateway-routes-security/README.md) plugin lets a route
-through without authentication when its metadata carries `public: true`. Declared under
-`metadata`, that flag lands on **every** route the source generates.
-`public-from-contract: true` reads it from the document instead, per operation:
+Declared under `metadata`, the `public: true` flag of
+[routes-security](../spring-cloud-gateway-routes-security/README.md) lands on **every** route
+the source generates. `public-from-contract: true` reads it from the document instead, per
+operation:
 
 ```yaml
 spring.cloud.gateway.server.webflux.routes-openapi:
@@ -183,22 +172,18 @@ paths:
       x-gateway-public: true
 ```
 
-`x-gateway-public: true` is the way out for a contract that cannot say it with `security` — one
+`x-gateway-public: true` flags an operation the contract cannot open with `security` — one
 generated from code that emits the document-wide requirement on every operation.
 
 Three things to know before turning it on:
 
-* **Only an operation-level `security` counts.** The parser leaves a document-wide
-  `security: []` as an absent requirement rather than an empty one, so a document declaring
-  everything open cannot be told from one saying nothing about authentication at all, and
-  neither flags anything.
+* **Only an operation-level `security` counts.** A document-wide `security: []` flags nothing:
+  a document declaring everything open is treated like one saying nothing about
+  authentication at all.
 * **`AGGREGATED` covers every operation with a single route**, so that route is flagged only
   when the whole contract is public. Use `PER_OPERATION` to flag operations one by one.
 * **The flag is only ever added.** A source declaring `metadata.public: true` keeps it on every
   route, whatever the contract says.
-
-Off by default: a contract already carrying `security: []` must not silently open routes the
-gateway was protecting.
 
 ## Sources declared in documents
 
@@ -218,37 +203,34 @@ spring.cloud.gateway.server.webflux.routes-openapi:
 ```
 
 A location is anything the Spring resource resolver understands, patterns included. An
-`http(s)` location is how a document served by a Config Server is reached, over its plain-text
-resource endpoint — and it is the **only** way Config Server can carry OpenAPI sources here:
-the [routes-configserver](../spring-cloud-gateway-routes-configserver/README.md) plugin parses
-route definitions, not sources, and would silently ignore a `sources:` document.
+`http(s)` location is the **only** way a Config Server can carry OpenAPI sources, over its
+plain-text resource endpoint: the
+[routes-configserver](../spring-cloud-gateway-routes-configserver/README.md) plugin parses route
+definitions, not sources, and would silently ignore a `sources:` document.
 
-A document is written exactly like the inline configuration — an array of sources, or an
-object with a `sources` array. Documents are re-read on every reload, and one that cannot be
-read or parsed is **skipped with a warning** rather than dropping the sources the others
-declared. A document served over HTTP is given 30 s to accept the connection and 60 s to
-answer, the deadlines the contracts themselves are read with.
-
-The contracts are read up to four at a time, and their routes kept in the order of the
-sources.
+A document is written like the inline configuration — an array of sources, or an object with a
+`sources` array. Documents are re-read on every reload; one that cannot be read or parsed is
+**skipped with a warning**, the others kept. A document served over HTTP is given 30 s to
+accept the connection and 60 s to answer.
 
 ## Reloading
 
 Besides `update-interval`, the routes are regenerated on `/actuator/refresh` and
 `/actuator/busrefresh` — see [Refreshing routes](../README.md#refreshing-routes).
 
-Every reload reads the list of sources again. With `contract-ttl` set, it fetches and parses a
-contract only once that time is up, and generates the routes from the contract it holds until
-then: a source added or removed is taken into account on the next reload, a contract changed
-at its address once its time is up. `/actuator/refresh` and `/actuator/busrefresh` read every
-contract again, whatever time it had left. A contract that could not be read is never kept, and
-is tried again on the next reload. Each contract kept stays in memory, parsed.
+Every reload reads the list of sources again. With `contract-ttl` set, a contract is fetched
+and parsed again only once that time is up: a source added or removed is taken into account on
+the next reload, a contract changed at its address once its time is up. `/actuator/refresh` and
+`/actuator/busrefresh` read every contract again, whatever time it had left. Each contract kept
+stays in memory, parsed.
 
-A contract is read the way a resource is, not the way routed traffic is: the resource resolver
-and the OpenAPI parser fetch it with a blocking call, off the event loop, and no size limit
-applies. A contract of any size is therefore accepted, the memory it takes while it is parsed being the
-only bound, and the reactive codec ceiling (`spring.http.codecs.max-in-memory-size`, and the
-OpenAPI hub's `max-document-size`) governs neither the read nor the reload.
+The contracts are read up to four at a time, and their routes kept in the order of the sources.
+**A contract that cannot be read drops the routes of its source** until a later reload reads
+it; the other sources keep theirs. A failed read is never kept, so the next reload tries again.
+
+A contract is read with a blocking call, off the event loop, with no timeout and no size
+limit: the reactive codec ceiling (`spring.http.codecs.max-in-memory-size`, and the OpenAPI
+hub's `max-document-size`) does not apply to it.
 
 ## Native image
 

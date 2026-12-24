@@ -21,8 +21,12 @@ jobs:
           cache: 'maven'
           cache-dependency-path: '**/pom.xml'
 
-      - name: Build with Maven
-        run: mvn -B --no-transfer-progress install -P coverage
+      # deployAtEnd: the SNAPSHOT is published once every module has passed its tests, and
+      # not at all when one fails.
+      - name: Build with Maven and publish the SNAPSHOT version to GitHub Packages
+        run: mvn -B --no-transfer-progress -T 1C deploy -P coverage -DdeployAtEnd=true
+        env:
+          GITHUB_TOKEN: ${{ secrets.DEPLOY_GITHUB_PACKAGE_MAVEN }}
 
       - name: Upload surefire reports
         if: always()
@@ -42,31 +46,3 @@ jobs:
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-
-  publish-snapshot:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Set up JDK
-        uses: actions/setup-java@v5
-        with:
-          distribution: 'temurin'
-          java-version: '25'
-          cache: 'maven'
-          cache-dependency-path: '**/pom.xml'
-
-      - name: Publish SNAPSHOT version to GitHub Packages (we can skip tests, since we only deploy, if the build workflow succeeded)
-        run: mvn -B deploy --no-transfer-progress -DskipTests
-        env:
-          GITHUB_TOKEN: ${{ secrets.DEPLOY_GITHUB_PACKAGE_MAVEN }}
-
-      - name: Extract Maven project version for Asciidoc GitHub Pages directory naming
-        run: echo ::set-output name=version::$(mvn -q -Dexec.executable=echo -Dexec.args='${project.version}' --non-recursive exec:exec)
-        id: project
-
-      - name: Show extracted Maven project version
-        run: echo ${{ steps.project.outputs.version }}

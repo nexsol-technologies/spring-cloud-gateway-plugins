@@ -39,9 +39,6 @@ import ch.nexsol.gateway.validation.ValidationMediaTypes;
 import ch.nexsol.gateway.validation.ValidationMetrics;
 import ch.nexsol.gateway.validation.ValidationMetrics.SkipReason;
 import ch.nexsol.gateway.validation.ValidationReport;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.validation.constraints.NotEmpty;
 import org.reactivestreams.Publisher;
 import org.slf4j.Logger;
@@ -49,6 +46,9 @@ import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import org.springframework.cloud.gateway.filter.GatewayFilter;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
@@ -132,7 +132,7 @@ public class OpenapiValidationGatewayFilterFactory
 
 	private final OpenapiResponseValidator responseValidator = new OpenapiResponseValidator();
 
-	private final ObjectMapper mapper = new ObjectMapper();
+	private final JsonMapper mapper = new JsonMapper();
 
 	/**
 	 * The routes, directions and reasons already said to have bodies left unvalidated.
@@ -427,7 +427,7 @@ public class OpenapiValidationGatewayFilterFactory
 		try {
 			return this.mapper.writeValueAsBytes(node);
 		}
-		catch (JsonProcessingException ex) {
+		catch (JacksonException ex) {
 			// Rendering a tree of strings cannot realistically fail, but the client is
 			// owed
 			// a body either way.

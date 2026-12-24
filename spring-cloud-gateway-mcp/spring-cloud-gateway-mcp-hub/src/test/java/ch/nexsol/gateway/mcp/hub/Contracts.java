@@ -20,9 +20,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 
+import ch.nexsol.gateway.commons.openapi.OpenApiDocumentReader;
 import io.swagger.v3.oas.models.OpenAPI;
-import io.swagger.v3.parser.OpenAPIV3Parser;
-import io.swagger.v3.parser.core.models.ParseOptions;
 
 import org.springframework.core.io.ClassPathResource;
 
@@ -48,10 +47,7 @@ final class Contracts {
 	}
 
 	static OpenAPI petstore() {
-		ParseOptions options = new ParseOptions();
-		options.setResolve(true);
-		options.setResolveFully(true);
-		return new OpenAPIV3Parser().readContents(PETSTORE, null, options).getOpenAPI();
+		return OpenApiDocumentReader.parse(PETSTORE);
 	}
 
 }

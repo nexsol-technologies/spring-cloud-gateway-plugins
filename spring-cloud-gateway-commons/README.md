@@ -1,18 +1,15 @@
 # spring-cloud-gateway-commons
 
-The contracts the gateway plugins share. It exists to answer one question: **when the console in
-front of a gateway is behind a login, what happens to the HTTP endpoints the other plugins
-serve?** A plugin knows the paths it answers; only the console knows how to authenticate a
-visitor. Neither can depend on the other, so this module is the thin thing in the middle.
-
-It carries no configuration property of its own: the credentials a plugin accepts are bound
-under that plugin's prefix.
+The contracts the gateway plugins share: how a plugin declares the HTTP paths it serves, how it
+secures them when no console is there, how the route sources are read and how the running
+instance is named. It carries no configuration property of its own: the credentials a plugin
+accepts are bound under that plugin's prefix.
 
 ## Install
 
 Every plugin that declares paths already depends on it — add it explicitly only when writing
-one of your own. It brings a small jar, `spring-core` and `slf4j-api`, all already on the
-classpath of any gateway.
+one of your own. It brings `spring-core` and `slf4j-api`, already on the classpath of any
+gateway; everything else it uses is optional.
 
 ```xml
 <dependency>
@@ -31,54 +28,44 @@ SecuredPaths routeApiSecuredPaths() {
 }
 ```
 
-Four kinds, because "who may reach this path" is not the same question everywhere:
-
 | Factory | Meaning | Example |
 | --- | --- | --- |
 | `SecuredPaths.governed(...)` | Follows the console: open while it is open, behind its login once it is not | The Swagger UI, a dashboard |
 | `SecuredPaths.open(...)` | Reachable without a principal whatever the console does | An endpoint the sibling instances poll with no credentials |
-| `SecuredPaths.write(...)` | Always asks for a principal, because reaching it changes the gateway | The route management page |
-| `SecuredPaths.api(...)` | The same, and left out of the CSRF protection | The route management API, called with a token |
+| `SecuredPaths.write(...)` | Always asks for a principal, and keeps the CSRF protection: reached from a browser | The route management page |
+| `SecuredPaths.api(...)` | Always asks for a principal, and is left out of the CSRF protection: called with a token | The route management API |
 
-A path is matched exactly, or with a pattern that stays inside the namespace the plugin owns. A
-blanket `/**` would also open the gateway routes an application declared under the same prefix
-— paths the plugin does not serve and did not intend to expose.
+Declare exact paths, or patterns that stay inside the namespace the plugin owns. A blanket
+`/**` would also cover the gateway routes an application declared under the same prefix.
+A module with a declaration type of its own (the console's `UiSecuredPaths`) implements
+`SecuredPathsContribution`, the interface behind the record.
 
-`SecuredPathsContribution` is the interface behind the record, so a module that already has a
-declaration type of its own (the console and its `UiSecuredPaths`) implements it rather than
-growing a second one.
-
-**Who reads it:** the [console](../spring-cloud-gateway-ui/README.md), through the security
-chain it contributes — see
+**Only the [console](../spring-cloud-gateway-ui/README.md) reads these declarations** — see
 [The endpoints of the other plugins](../spring-cloud-gateway-ui/README.md#the-endpoints-of-the-other-plugins).
-Its chain is ordered ahead of the ones the plugins declare for themselves. Nothing else: a
-gateway assembled without the console has nobody collecting the contributions, and each plugin
-keeps whatever chain it declares on its own. **Declaring paths is never what closes them.**
+Its chain is ordered ahead of the plugins' own. A gateway without the console has nobody
+collecting them, and each plugin keeps whatever chain it declares on its own: **declaring
+paths is never what closes them.**
 
-The paths declared as read or open are also what the console keeps out of the audit trail:
-browsing a dashboard is not gateway traffic. The ones that change the gateway are not excluded —
-who created a route, and when, is the very thing an audit trail is kept for.
+The console also keeps every declared path out of the global audit trail, except those
+declared with `api(...)`: a call that changes the gateway through its API stays audited.
 
 ## Securing the paths without the console
 
-A gateway assembled without the console still has to close what changes it or hands out its
-weaknesses. `PluginSecurityProperties` is the block each plugin binds under its own prefix
-for that — `...mcp.security`, `...routes-database.security`, `...pentest.passive.security` —
-spelled as the console spells its own:
+`PluginSecurityProperties` is the block a plugin binds under its own prefix —
+`...mcp.security`, `...routes-database.security`, `...pentest.passive.security`:
 
 ```yaml
 <prefix>.security:
   user:                        # a local user over HTTP Basic, held by that chain alone
-    name: admin
+    name: admin                # default
     password:                  # no password, no local user
-    roles: [ADMIN]
+    roles: [ADMIN]             # default
   oauth2.resourceserver.jwt:
     issuer-uri:                # the issuer of the Bearer tokens; unset, the application's decoder
     audiences: []              # what their aud must carry one of
 ```
 
-A chain built over it is one condition and two calls, so every plugin answers the same
-credentials the same way:
+A chain built over it:
 
 ```java
 @Bean
@@ -98,87 +85,83 @@ SecurityWebFilterChain myPluginSecurityWebFilterChain(ServerHttpSecurity http, M
 }
 ```
 
-`@ConditionalOnPluginAuthentication` matches when there is something to authenticate
-against: the local user or the issuer under the prefix, else a `ReactiveUserDetailsService`,
-a `ReactiveAuthenticationManager` or a `ReactiveJwtDecoder` of the application. A blank value
-is no value. Without it a chain would ask for a principal nobody can present.
-`@ConditionalOnBean(SecurityWebFilterChain.class)` is the other half: with no chain at all,
-Spring Security's own "everything authenticated" chain already covers the paths, and a chain
-matching the plugin alone would displace it.
+* `@ConditionalOnPluginAuthentication` matches when there is something to authenticate against:
+  the local user or the issuer under the prefix, else a `ReactiveUserDetailsService`, a
+  `ReactiveAuthenticationManager` or a `ReactiveJwtDecoder` of the application. A blank value is
+  no value.
+* `@ConditionalOnBean(SecurityWebFilterChain.class)` is the other half: with no chain at all,
+  Spring Security's default "everything authenticated" chain already covers the paths, and a
+  chain matching the plugin alone would displace it.
+* `PluginSecurityChain.basic` configures HTTP Basic over the local user, else over the user
+  directory or the authentication manager of the application, and turns off CSRF, the form login
+  and the logout. A clear-text password is encoded at start-up; one carrying the id of its
+  encoder, such as `{bcrypt}...`, is taken as is.
+* `PluginSecurityChain.bearer` configures the resource server over the issuer, else over the
+  decoder the application declared. It takes the bean factory so the plugin names no JWT class:
+  `spring-security-oauth2-jose` and `spring-security-oauth2-resource-server` stay optional, and a
+  gateway without them accepts no Bearer token on that chain. The issuer is asked for its keys on
+  the first token, never at start-up; `AudienceCheckingJwtDecoder` enforces the audiences.
+* `PluginSecurityChain.requireCredentials` refuses to start a chain that accepts neither — the
+  issuer without the JWT jars, or several `ReactiveJwtDecoder` beans with no `@Primary`.
+  Otherwise its paths would fall through to chains that seldom cover them.
 
-`PluginSecurityChain.basic` configures HTTP Basic over the local user, else over the user
-directory or the authentication manager of the application, and turns off CSRF, the form
-login and the logout. `PluginSecurityChain.bearer` configures the resource server over the
-issuer, else over the decoder the application declared, and says whether it did. It takes
-the bean factory rather than the decoder so that the plugin names no JWT class: a plugin
-declares `spring-security-oauth2-jose` and `spring-security-oauth2-resource-server` as
-optional, and a gateway without them simply accepts no Bearer token on that chain. Both say
-whether they configured anything, and `PluginSecurityChain.requireCredentials(basic, bearer,
-prefix)` refuses to start a chain that accepts neither: the issuer without the JWT jars, or
-several `ReactiveJwtDecoder` beans with no `@Primary` to choose.
-Left out, such a chain would leave its paths to chains that seldom cover them. A clear-text
-password is encoded at start-up; one already carrying the
-id of its encoder, such as `{bcrypt}...`, is taken as is. The issuer is asked for its keys on
-the first token that arrives, never at start-up, and `AudienceCheckingJwtDecoder` enforces
-the audiences over it. `LocalUserAuthentication` and `IssuerJwtDecoders` are the two helpers
-underneath, for a module with a properties block of its own such as the console. Everything
-here but the properties class needs Spring Security on the classpath.
+`LocalUserAuthentication` and `IssuerJwtDecoders` are the helpers underneath, for a module with a
+properties block of its own such as the console. Everything here but the properties class needs
+Spring Security.
 
-`PathPatternIndexMatcher` is the `securityMatcher` of the console and plugin chains: it gives
-the verdict of `ServerWebExchangeMatchers.pathMatchers(...)` over the same patterns, but a
-request that matches none of them costs one lookup by first path segment instead of one pattern
-test per path. `PathPatternIndex` is the same check without Spring Security, which is what the
-audit and passive-scan web filters use for their `exclude-paths`.
+`PathPatternIndexMatcher` gives the verdict of `ServerWebExchangeMatchers.pathMatchers(...)` over
+the same patterns, but a request matching none costs one lookup by first path segment instead of
+one test per pattern. `PathPatternIndex` is the same check without Spring Security; the audit and
+passive-scan web filters use it for their `exclude-paths`.
 
 ## Reading the route sources
 
-`RouteDefinitionSources` is how the console, the passive analyser, the MCP server and the MCP
-hub read the route definition sources of the gateway, so a source is listed and named alike
-everywhere:
+`RouteDefinitionSources` is how the console, the passive analyser, the MCP server and the MCP hub
+list and name the route definition sources:
 
 ```java
 for (RouteDefinitionLocator source : RouteDefinitionSources.sources(locators)) {
-    String name = RouteDefinitionSources.name(source);            // "Properties", "Files", "Database", "Custom"
+    String name = RouteDefinitionSources.name(source);            // "Properties", "File", "Database", "Custom"
     Mono<List<RouteDefinition>> read = RouteDefinitionSources.read(source, Duration.ofSeconds(5));
 }
 ```
 
-`sources` leaves out the composite locator Spring Cloud Gateway builds over the others, which
-would repeat every route; `read` bounds the whole read of a source and propagates its error,
-so each caller decides whether a source that cannot be read is skipped or reported.
+* `sources` leaves out the composite locator Spring Cloud Gateway builds over the others, which
+  would repeat every route.
+* `name` is the locator class name without its `RouteDefinitionLocator`,
+  `RouteDefinitionRepository` or `RouteDefinitionSource` suffix, split into words; a lambda is
+  `Custom`.
+* `read` bounds the whole read of a source and propagates its error: the caller decides whether
+  an unreadable source is skipped or reported.
+* `readAll` reads every source concurrently, each within `SOURCE_TIMEOUT` (5 s), emitted in
+  locator order with either its definitions or its failure; one failing source never fails the
+  others.
 
-`readAll` reads every source at once, each within `RouteDefinitionSources.SOURCE_TIMEOUT` (5 s),
-concurrently but in locator order, and gives each source's name with either its definitions or
-its failure: one source that fails or does not answer never fails the others, and the caller
-decides what to make of it. `CachedRouteSources` keeps that read until the next
-`RefreshRoutesEvent`, shares a read in flight between its callers, and reads again 10 s after a
-read that missed a source. Declared as a bean it is told of the refreshes; an instance that is
-not reads on every call. The MCP server answers its route tools from one.
+`CachedRouteSources` keeps that read until the next `RefreshRoutesEvent`, shares a read in flight
+between its callers, and reads again 10 s after a read that missed a source. Only an instance
+declared as a bean is told of the refreshes; any other reads on every call.
 
 ## Consolidating figures across instances
 
-`InstanceIdentity` resolves, once at startup, the name a locally collected figure is reported
-under: the configured id, then the `HOSTNAME` environment variable — which Kubernetes sets to
-the pod name — then the host name itself. The lookup can hit DNS, which is why it is not done
-per request.
-
-It lives here because more than one plugin needs it: the
-[metrics plugin](../spring-cloud-gateway-metrics/README.md) labels its figures with it, the
-[service graph plugin](../spring-cloud-gateway-service-graph/README.md) labels its graph and
-keys its Redis entry with it, and neither should depend on the other to say which pod answered.
+`InstanceIdentity` resolves, once at start-up, the name a locally collected figure is reported
+under: the configured id, then the `HOSTNAME` environment variable (the pod name on Kubernetes),
+then the host name. The lookup can hit DNS, which is why it is not done per request. The
+[metrics](../spring-cloud-gateway-metrics/README.md) and
+[service graph](../spring-cloud-gateway-service-graph/README.md) plugins label their figures with
+it.
 
 `InstancePublisher` publishes what this instance holds under `<prefix><instance-id>`, on an
 interval and with a time to live, and registers the key in the `InstanceIndex` of the prefix.
 `InstancePayloadReader` reads every payload the index lists, skips an unreadable one with a
-warning, and hands the rest to the caller to consolidate off the Lettuce event loop. A Redis
-that fails, or does not answer within the configured timeout, gives the caller's "Redis
-unavailable" result rather than an error. Both need `spring-data-redis` and Reactor on the
-classpath; the metrics and service graph Redis providers are built on them.
+warning, and hands the rest to the caller to consolidate off the Lettuce event loop. A Redis that
+fails, or does not answer within the configured timeout, gives the caller's "Redis unavailable"
+result rather than an error. Both need `spring-data-redis` and Reactor; the Redis providers of
+the metrics, service graph and passive-scan plugins are built on them.
 
 `PrometheusWebClients.create(builder, url, maxResponseSize, username, password, token)` builds
 the client the Prometheus and Tempo sources read through: the base URL, the codec ceiling
 (clamped by `CodecLimits`), and Basic credentials, else a bearer token. `PrometheusQueries.run`
-sends one instant query to `/api/v1/query` and decodes the answer into the type the caller
-names, `reason` turns a failure into the short text the views show next to the coverage, and
-`series` builds a selector that stays valid when the matchers property is declared with no
-value. Both need `spring-webflux`, which this module declares optional.
+sends one instant query to `/api/v1/query` and decodes the answer into the type the caller names;
+`reason` turns a failure into the short text the views show next to the coverage; `series` builds
+a selector that stays valid when the matchers property is declared with no value. Both need
+`spring-webflux`, which this module declares optional.

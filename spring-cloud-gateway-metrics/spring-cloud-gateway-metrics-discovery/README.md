@@ -1,13 +1,8 @@
 # spring-cloud-gateway-metrics-discovery
 
 Consolidates the figures by asking every instance registered under the gateway's own service
-id what it counted, and summing the answers.
-
-No infrastructure beyond the service registry already in place — Eureka, Kubernetes, or any
-other `ReactiveDiscoveryClient`. This is the best fit for the **instance** figures: a
-per-instance reading is native to its instance, the registry hands out exactly one row per
-live instance, and an instance that stops is gone from the next refresh rather than lingering
-until a key or a series expires.
+id what it counted, and summing the answers. No infrastructure beyond the service registry
+already in place — Eureka, Kubernetes, or any other `ReactiveDiscoveryClient`.
 
 ## Install
 
@@ -19,14 +14,14 @@ until a key or a series expires.
 </dependency>
 ```
 
-The module declares no registry property of its own: it reuses the `ReactiveDiscoveryClient`
-the application already has. **The reactive client is the one that matters** — a blocking
-`DiscoveryClient` alone is not enough, though Eureka and Kubernetes both provide the reactive
-one in a WebFlux application.
+The module reuses the `ReactiveDiscoveryClient` the application already has. **The reactive
+client is the one that matters** — a blocking `DiscoveryClient` alone is not enough, though
+Eureka and Kubernetes both provide the reactive one in a WebFlux application.
 
 ## Configuration
 
-All properties are under `spring.cloud.gateway.server.webflux.metrics`.
+All properties are under `spring.cloud.gateway.server.webflux.metrics.discovery`; the source
+is selected by `...metrics.provider: discovery`.
 
 ```yaml
 spring.cloud.gateway.server.webflux.metrics:
@@ -44,29 +39,31 @@ spring.cloud.gateway.server.webflux.metrics:
 | --- | --- | --- |
 | `...discovery.service-id` | `spring.application.name` | Id this gateway is registered under |
 | `...discovery.path` | `/ui/metrics/local` | Path the siblings are polled on for their route figures |
+| `...discovery.instance-path` | `/ui/metrics/local/instance` | Path the siblings are polled on for their instance figures |
 | `...discovery.management-port-metadata` | `management.server.port`, `management.port`, `port.management`, `port.actuator` | Metadata keys the Actuator port is looked for under, in order |
 | `...discovery.management-base-path-metadata` | `management.server.base-path` | Metadata keys the Actuator base path is looked for under |
-| `...discovery.instance-path` | `/ui/metrics/local/instance` | Path the siblings are polled on for their instance figures |
 | `...discovery.timeout` | `3s` | How long to wait for a sibling before leaving it out |
 | `...discovery.max-response-size` | — | Largest answer read from a sibling; unset keeps the ceiling of `spring.http.codecs.max-in-memory-size` |
 
 ## The endpoints the siblings poll
 
 This module registers `GET /ui/metrics/local` and `GET /ui/metrics/local/instance`, which
-answer with **this instance's own** meter registry — never with the consolidated figures.
-That is the base case terminating the recursion: were the fan-out to poll the consolidated
-endpoint, every instance would poll every other one, forever.
+answer with **this instance's own** meter registry — never with the consolidated figures,
+or every instance would poll every other one, forever.
 
-**The paths must be reachable between instances.** The module declares them, as configured,
-through a `SecuredPaths.open(...)` bean from
+Each refresh costs one HTTP call per instance and per view, and both views refresh every 5s.
+An instance that fails or times out is left out rather than failing the whole reading, and
+the view says so: `2 of 3 instances (the others did not answer)`.
+
+**The paths must be reachable between instances**: the fan-out polls with no credentials, and
+a login page would leave each instance reporting only its own traffic. The module declares
+them, as configured, through a `SecuredPaths.open(...)` bean from
 [`spring-cloud-gateway-commons`](../../spring-cloud-gateway-commons/README.md), so a gateway
-carrying the [console](../../spring-cloud-gateway-ui/README.md) has them permitted whether
-that console is open or behind a login — the fan-out polls with no credentials, and a login
-page it cannot answer would leave each instance reporting only its own traffic.
-
-That is a deliberate exposure: route names, request counts and JVM figures, read-only. An
-application without the console has to permit them itself; one that would rather close them
-declares its own `discoveryMetricsSecuredPaths` bean, and gives up the consolidation.
+carrying the [console](../../spring-cloud-gateway-ui/README.md) permits them whether that
+console is open or behind a login. That exposes route names, request counts and JVM figures,
+read-only. An application without the console has to permit them itself; one that would
+rather close them declares its own `discoveryMetricsSecuredPaths` bean, and gives up the
+consolidation.
 
 ## Eureka
 
@@ -133,58 +130,37 @@ rules:
 The pods are polled directly, one by one, never through the Service ClusterIP — which would
 load-balance every poll onto a random pod and count the same one several times.
 
-## What it costs
-
-* One HTTP call per instance and per view, on every refresh — both views repoll every 5s.
-* Counters live in memory, so an instance that restarts loses what it had counted. Only the
-  [Prometheus source](../spring-cloud-gateway-metrics-prometheus/README.md) keeps history.
-
-An instance that fails or times out is left out rather than failing the whole reading, and the
-view says so: `2 of 3 instances (the others did not answer)`.
-
-
 ## The address an instance is read at
 
 The [console](../../spring-cloud-gateway-ui/README.md) reads the Actuator endpoints of the
-instance a reader picked — its loggers among them — at the address stamped on its figures.
+instance a reader picked — its loggers among them — at the address stamped on its figures:
+the registered one, except that a management port published in the instance metadata
+replaces the registered port, and `management.server.base-path` is appended when it is
+published too. The figures themselves are still polled on the registered address.
 
-That address is the registered one, with one substitution: where the registry publishes a
-management port in the instance metadata, that port replaces the registered one, and
-`management.server.base-path` is appended when it is published too.
-
-Which key carries that port depends on the registry, so the keys are a property and the
-defaults cover the two that publish it:
+Which key carries that port depends on the registry:
 
 | Registry | Key it writes | Needs configuring |
 | --- | --- | --- |
-| Eureka | `management.server.port`, or `management.port` from an older client | No |
+| Eureka | `management.port` | No |
 | Kubernetes | `port.<name>` — a service port named `management` arrives as `port.management` | No, if the port is named `management` or `actuator` |
 | Anything else | — | Name the key in `management-port-metadata` |
 
-Eureka publishes it on its own: a deployment running `management.server.port: 8088` behind an
-application on `8080` needs nothing here, since the registry carries `8080` — that is where its
-traffic arrives — and the metadata carries `8088`.
+With Eureka, a deployment running `management.server.port: 8088` behind an application on
+`8080` needs nothing here: the registry carries `8080` and the metadata `8088`.
 
-Kubernetes publishes the ports of the service instead, under the prefix
+Kubernetes publishes the ports of the service under the prefix
 `spring.cloud.kubernetes.discovery.metadata.ports-prefix` (`port.` by default). A port named
 something else is named here:
 
 ```yaml
-spring:
-  cloud:
-    gateway:
-      server:
-        webflux:
-          metrics:
-            discovery:
-              management-port-metadata: [ "port.http-management" ]
+spring.cloud.gateway.server.webflux.metrics:
+  discovery:
+    management-port-metadata: [ "port.http-management" ]
 ```
 
 An instance whose registry publishes no such port keeps its registered address, which is right
 wherever Actuator shares the application port.
-
-The figures themselves are still polled on the registered address: the path they are served on
-belongs to the application, not to Actuator.
 
 ## Sample
 

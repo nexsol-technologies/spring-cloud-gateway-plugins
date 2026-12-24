@@ -5,22 +5,18 @@ Scripts kept for the maintenance of this repository. Nothing here ships in a jar
 ## console-screenshots.mjs
 
 Re-captures the screenshots of the gateway console that the READMEs embed —
-[spring-cloud-gateway-ui/doc](../spring-cloud-gateway-ui/doc) — in both themes, signing in
-first when the console asks it to.
+[spring-cloud-gateway-ui/doc](../spring-cloud-gateway-ui/doc) — in both themes. A console
+running with `ui.security.mode=authenticated` answers the login page to everything, which
+`chrome --headless --screenshot` cannot get past: the script signs in over HTTP, hands the
+session cookie to Chrome through the DevTools Protocol, and shoots each view.
 
-`chrome --headless --screenshot` was enough while the console was open. It is not any more: a
-console running with `ui.security.mode=authenticated` answers the login page to everything, and
-a command line has no way to carry the session that follows. This script signs in over HTTP,
-hands the session cookie to Chrome through the DevTools Protocol, and shoots each view.
-
-It needs **nothing installed** — Node carries the `WebSocket`, Chrome carries the protocol.
-Node 22 or later, and a Chrome or Chromium.
+Node 22 or later and a Chrome or Chromium; no package to install.
 
 ## Run it
 
 Start the gateway you want to photograph first. The screenshots in the READMEs come from
 [gateway-full](../spring-cloud-gateway-samples/gateway/gateway-full/README.md), which runs
-every plugin at once, so each view is shown with real routes and real traffic:
+every plugin at once:
 
 ```console
 cd spring-cloud-gateway-samples/gateway/gateway-full
@@ -44,10 +40,7 @@ overwriting what is there, and prints each file as it goes.
 | `--base` | `http://localhost:8181` | Where the gateway is listening |
 | `--out` | `spring-cloud-gateway-ui/doc` | Where the PNGs are written |
 | `--user`, `--password` | `superadmin` / `superadmin` | The console user to sign in as; ignored when the console is open |
-| `--views` | every view | Comma-separated: `home`, `collapsed`, `routes`, `routes-db`, `route-tester`, `traffic`, `instances`, `service-graph`, `service-flow`, `audit`, `openapi`,
-  `insights-configuration`, `insights-profile-diff`, `insights-loggers`, `insights-beans`,
-  `insights-conditions`, `insights-mappings`, `passive-scan`, `passive-scan-routes`, `forbidden`,
-  `login` |
+| `--views` | every view | Comma-separated: `home`, `collapsed`, `routes`, `routes-db`, `route-tester`, `traffic`, `instances`, `service-graph`, `service-flow`, `audit`, `openapi`, `insights-configuration`, `insights-profile-diff`, `insights-loggers`, `insights-beans`, `insights-conditions`, `insights-mappings`, `passive-scan`, `passive-scan-routes`, `forbidden`, `login` |
 | `--themes` | `light,dark` | Which drawings to produce |
 | `--width`, `--height` | `1600`, `860` | The viewport, for the views that do not ask for one of their own |
 | `--settle` | `4000` | Milliseconds a view is given to draw before it is shot |
@@ -56,33 +49,26 @@ overwriting what is there, and prints each file as it goes.
 
 ## What it takes care of
 
-* **The session.** It signs in at `/ui/login`, carries the CSRF token the form needs, and keeps
-  the cookie the authentication hands back — not the one the login page was served under, since
-  signing in changes the session id. A console left open is detected on a `200` at `/ui` and
-  shot anonymously.
-* **The theme.** The shell reads the system preference when nothing was stored, so the script
-  emulates `prefers-color-scheme` rather than driving the switch in the side menu.
-* **The collapsed menu.** `collapsed` writes the side-menu state the shell remembers and
-  reloads, so the menu is already narrow rather than caught mid-animation. It is published light
-  only: what it shows is the width of the menu, not the palette.
-* **The two states of the runtime view.** An unfolded row pushes the instances below it a
-  screenful down, so the fleet and the pools of one instance cannot be in one frame. The light
-  shot keeps every row closed, which is the fleet table; the dark one opens them all, for the
-  pool tables.
-* **The login page.** Shot without a session, which is the only way to see it.
-* **The frame each view needs.** Most are shot in the viewport above. The five introspection
-  views that list rows take a taller one, and the passive scan view is published whole rather
-  than as a first screenful &mdash; its coverage table, summary and findings are read together.
-  Those sizes live in the `VIEWS` table of the script, so one run reproduces every published
-  drawing; `--width` and `--height` move only the views that ask for nothing else.
+* **The session.** It signs in at `/ui/login` with the CSRF token the form needs, and keeps
+  the cookie the authentication hands back, since signing in changes the session id. A console
+  answering `200` at `/ui` is open, and shot anonymously; `login` is always shot without a
+  session.
+* **The theme.** It emulates `prefers-color-scheme`, which the shell follows when nothing was
+  stored, rather than driving the switch in the side menu.
+* **The collapsed menu.** `collapsed` stores the side-menu state and reloads, so the menu is not
+  caught mid-animation. It is shot light only.
+* **The two states of the runtime view.** The light shot keeps every row of `instances` closed,
+  for the fleet table; the dark one opens them all, for the pool tables.
+* **The frame each view needs.** The five introspection views that list rows, the flow and the
+  passive scan view take a taller frame, the route scores a narrower one. Those sizes live in
+  the `VIEWS` table of the script; `--width` and `--height` move only the views that ask for
+  nothing else.
 
 ## What it cannot take care of
 
-The *content* of a view is whatever the gateway you pointed it at happens to hold. A capture run
-against a bare `gateway-full` shows no calls, no audited exchanges and no database routes, which
-makes for poorer screenshots than the ones in the repository.
-
-For a faithful run, bring the environment up first — the
+The *content* of a view is whatever the gateway you pointed it at holds: a bare `gateway-full`
+shows no calls, no audited exchanges and no database routes. Bring the environment up first —
+the
 [`eureka`](../spring-cloud-gateway-samples/eureka) and
 [`service-a`](../spring-cloud-gateway-samples/service-a) samples, the `eureka` profile, the
 routes in the database — and send some traffic through the gateway before shooting.
@@ -105,31 +91,28 @@ open target/demo-site/index.html
 | `--out` | `target/demo-site` | Where the assembled site is written; the directory is emptied first |
 | `--version` | `SNAPSHOT` | The version the side menu reports |
 
-**Nothing in those pages is a copy of the console.** The static files are the module's own,
-taken as they are. The shell is its layout template, and each view is read out of its own
-template with the `th:` attributes dropped — so a view changed in the module is a demo changed
-with it. What only a server could fill is supplied by the script: the side menu, the band of
-each view, the model of the Configuration views, the severity row of the passive scan. The
-script fails rather than guessing when a template no longer carries what it reads.
+**Nothing in those pages is a copy of the console.** The static files are the module's own;
+the shell is its layout template, and each view is read out of its own template with the `th:`
+attributes dropped — so a view changed in the module is a demo changed with it. The script
+supplies what only a server could fill (the side menu, the band of each view, the model of the
+Configuration views, the severity row of the passive scan), and fails rather than guessing when
+a template no longer carries what it reads.
 
-What the pages supply is the one thing a published page cannot have: a gateway answering.
 [tools/demo/gateway.js](demo/gateway.js) stubs `fetch` with one simulated gateway — five
 routes, six callers, two instances — whose traffic advances with the clock, so every view reads
-the same calls: the routes Traffic plots are the ones Flow carries and Audit lists. Each page
-says so where it cannot be missed.
+the same calls. Each page says it is a simulation.
 
-The views a server renders — Routes, Route tester, Database routes and the console's Home — are
-left out: their markup is produced by Thymeleaf and htmx at request time, and there is none to
-read. The export links of the passive scan lead nowhere for the same reason.
+The views a server renders — Routes, Route tester, Database routes and Home — are left out:
+their markup is produced by Thymeleaf and htmx at request time. The export links of the passive
+scan lead nowhere for the same reason.
 
 Adding a view means an entry in the `VIEWS` table of the script, and an answer in
 `gateway.js` for each endpoint it reads.
 
 They are published by
 [publish-demo-pages.yml](../.github/workflows/publish-demo-pages.yml), which the release
-workflow calls so that a release refreshes the site, and which can be started on its own when
-the site has to go out without one. A deployment replaces the site whole, so nothing else may
-publish to Pages.
+workflow calls and which can be started on its own. A deployment replaces the site whole, so
+nothing else may publish to Pages.
 
 ## docs-site.mjs
 
@@ -156,5 +139,4 @@ link to a heading that does not exist fails `mkdocs build --strict`: write ancho
 GitHub derives them, and both sides agree.
 
 The site is built by the same
-[publish-demo-pages.yml](../.github/workflows/publish-demo-pages.yml) as the demo pages, since
-a deployment replaces the site whole.
+[publish-demo-pages.yml](../.github/workflows/publish-demo-pages.yml) as the demo pages.

@@ -28,12 +28,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
+import ch.nexsol.gateway.commons.openapi.OpenApiDocumentReader;
 import ch.nexsol.gateway.commons.routes.RouteDefinitionSources;
 import ch.nexsol.gateway.openapi.hub.discovery.HubDiscoveryRouteLocator;
-import io.swagger.v3.oas.models.OpenAPI;
-import io.swagger.v3.parser.OpenAPIV3Parser;
-import io.swagger.v3.parser.core.models.ParseOptions;
-import io.swagger.v3.parser.core.models.SwaggerParseResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Mono;
@@ -69,7 +66,7 @@ public class ContractCatalog implements ApiToolSource {
 	private static final String ADVERTISED_PATH = "OpenapiModifyResponseBody";
 
 	/**
-	 * A reference to anything but the document itself. The parser fetches what such a
+	 * A reference to anything but the document itself. The reader fetches what such a
 	 * reference points at, so the tools then depend on a document whose changes the text
 	 * of the contract does not show.
 	 */
@@ -152,8 +149,8 @@ public class ContractCatalog implements ApiToolSource {
 		if (digest != null && known != null && known.builtFrom(digest, writeEnabled, confirmWrites)) {
 			return known.tools();
 		}
-		List<ApiTool> tools = OperationTools.of(service.name(), parse(service, contents), service.base(), writeEnabled,
-				confirmWrites);
+		List<ApiTool> tools = OperationTools.of(service.name(), OpenApiDocumentReader.parse(contents), service.base(),
+				writeEnabled, confirmWrites);
 		if (digest != null) {
 			this.parsed.put(service, new Parsed(digest, writeEnabled, confirmWrites, tools));
 		}
@@ -168,21 +165,6 @@ public class ContractCatalog implements ApiToolSource {
 		catch (NoSuchAlgorithmException ex) {
 			throw new IllegalStateException(ex);
 		}
-	}
-
-	private static OpenAPI parse(DocumentedService service, String contents) {
-		ParseOptions options = new ParseOptions();
-		// Not setResolveFully: on an OpenAPI 3.1 contract the parser inlines a type that
-		// holds itself into a model that loops, and fails copying it. The references to
-		// the components are followed where the tools are built, which bounds them.
-		options.setResolve(true);
-		SwaggerParseResult result = new OpenAPIV3Parser().readContents(contents, null, options);
-		if (result == null || result.getOpenAPI() == null) {
-			throw new IllegalStateException("not an OpenAPI document: "
-					+ ((result != null) ? String.valueOf(result.getMessages()) : "no result"));
-		}
-		LOG.debug("Read the contract of {} from {}", service.name(), service.contractUrl());
-		return result.getOpenAPI();
 	}
 
 	/**
